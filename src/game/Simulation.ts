@@ -276,7 +276,7 @@ export class Simulation {
       case 'zombie_horde': {
         const mix = e.mix ?? 'mixed';
         const zombies: RuntimeZombie[] = [];
-        const n = e.count;
+        const n = Math.min(e.count, 180);
         for (let i = 0; i < n; i++) {
           let type: ZombieType = 'normal';
           if (mix === 'runners') type = 'runner';
@@ -286,11 +286,13 @@ export class Simulation {
             type = r === 0 ? 'tank' : r <= 2 ? 'runner' : 'normal';
           }
           const st = zombieStats(type, e.hpPerZombie, e.moveSpeed);
-          const slot = formationSlot(i, n, e.x, e.z, 1.2 + Math.sqrt(n) * 0.12);
+          const packR = 2.4 + Math.min(3.2, Math.sqrt(n) * 0.06);
+          const slot = formationSlot(i, n, e.x, e.z, packR);
+          const depth = ((i * 13) % 11) * 0.42;
           zombies.push({
             id: uid(),
             x: slot.x,
-            z: slot.z,
+            z: slot.z + depth,
             hp: st.hp,
             maxHp: st.hp,
             type,
@@ -510,8 +512,20 @@ export class Simulation {
       side.pulse = 1;
       return true;
     }
-    if (side.op === 'divide') return false;
-    // Add gates are uncapped (maxValue = Infinity); multiply may still cap
+    if (side.op === 'divide') {
+      // Player-favor: shrink divisor; at 1 convert to a small add
+      side.value = Math.max(1, side.value - side.shootGain);
+      side.value = Math.round(side.value * 100) / 100;
+      if (side.value <= 1.05) {
+        side.op = 'add';
+        side.value = 2;
+        side.maxValue = Number.POSITIVE_INFINITY;
+        side.shootable = true;
+      }
+      side.pulse = 1;
+      return true;
+    }
+    // Add gates are uncapped; multiply may still cap
     if (Number.isFinite(side.maxValue) && side.value >= side.maxValue) {
       side.pulse = 0.4;
       return false;

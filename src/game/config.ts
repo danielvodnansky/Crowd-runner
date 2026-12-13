@@ -15,11 +15,11 @@ export const STORAGE_KEYS = {
   sensitivity: 'crowdRunner.sensitivity.v4',
 } as const;
 
-/** Formation radius grows with √count (visual cap), clamped to lane. */
+/** Tight houf — pack width stays inside one gate panel (~4.6). */
 export function formationRadius(unitCount: number, laneWidth = LANE_WIDTH): number {
   const n = Math.min(Math.max(1, unitCount), MAX_VISIBLE_UNITS);
-  const raw = 0.55 + Math.sqrt(n) * 0.22;
-  return Math.min(raw, laneWidth * 0.38);
+  const raw = 0.38 + Math.sqrt(n) * 0.085;
+  return Math.min(raw, Math.min(1.72, laneWidth * 0.16));
 }
 
 /**

@@ -4,7 +4,7 @@ import { formationSlot, visibleCount } from './Formation';
 import { hitsRemaining } from './Weapons';
 import type { SimSnapshot, RuntimeEntity, RuntimeGateSide } from './Simulation';
 
-const MAX_ZOMBIES = 180;
+const MAX_ZOMBIES = 360;
 const MAX_BULLETS = 200;
 
 type PartMeshes = {
@@ -329,10 +329,11 @@ export class Renderer {
       if (e.kind !== 'horde' || !e.alive) continue;
       for (const z of e.zombies) {
         if (!z.alive) continue;
-        if (list.length >= MAX_ZOMBIES) break;
         list.push({ x: z.x, z: z.z, phase: z.phase, type: z.type, radius: z.radius });
       }
     }
+    list.sort((a, b) => Math.abs(a.z - snap.squad.z) - Math.abs(b.z - snap.squad.z));
+    if (list.length > MAX_ZOMBIES) list.length = MAX_ZOMBIES;
     for (let i = 0; i < MAX_ZOMBIES; i++) {
       if (i >= list.length) {
         this.hidePart(this.zombie.body, i);
@@ -395,77 +396,18 @@ export class Renderer {
       g.add(makeGatePanel(0x3d8bff, LANE_WIDTH / 4 + 0.08));
       g.add(makeGatePanel(0x3dcc7a, -LANE_WIDTH / 4 - 0.08));
     } else if (e.kind === 'weapon') {
-      const crate = new THREE.Mesh(
-        new THREE.BoxGeometry(1.15, 0.95, 1.15),
-        new THREE.MeshStandardMaterial({
-          color: 0xffd24a,
-          metalness: 0.55,
-          roughness: 0.3,
-          emissive: 0x665500,
-          emissiveIntensity: 0.35,
-        }),
-      );
-      crate.position.y = 0.65;
-      crate.castShadow = true;
-      const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.5, 0.6, 0.4, 12),
-        new THREE.MeshStandardMaterial({ color: 0x555560, metalness: 0.3, roughness: 0.5 }),
-      );
-      pedestal.position.y = 0.18;
-      const glow = new THREE.Mesh(
-        new THREE.TorusGeometry(0.7, 0.05, 6, 20),
-        new THREE.MeshBasicMaterial({ color: 0xffee88 }),
-      );
-      glow.rotation.x = Math.PI / 2;
-      glow.position.y = 0.4;
-      g.add(pedestal, crate, glow);
-      g.userData.spin = crate;
+      g.add(makeWeaponCrate(e.weaponId));
+      g.userData.spin = g.getObjectByName('crateSpin');
     } else if (e.kind === 'hazard') {
-      const color =
-        e.subtype === 'spikes' || e.subtype === 'saw'
-          ? 0xaa3344
-          : e.subtype === 'laser'
-            ? 0xff2266
-            : e.subtype === 'pit'
-              ? 0x1a1a1a
-              : 0x888899;
-      const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(e.width, e.subtype === 'pit' ? 0.12 : 1.15, e.depth),
-        new THREE.MeshStandardMaterial({
-          color,
-          metalness: 0.4,
-          roughness: 0.4,
-          emissive: e.subtype === 'laser' ? 0xaa0022 : 0x000000,
-          emissiveIntensity: e.subtype === 'laser' ? 0.6 : 0,
-        }),
-      );
-      mesh.position.y = e.subtype === 'pit' ? 0.04 : 0.55;
-      mesh.castShadow = true;
-      g.add(mesh);
-      g.userData.spin = e.subtype === 'saw' || e.subtype === 'spikes' ? mesh : null;
+      const vis = makeHazardVisual(e.subtype, e.width, e.depth);
+      g.add(vis.group);
+      g.userData.spin = vis.spin;
     } else if (e.kind === 'horde') {
-      // individuals drawn via zombie instancing
       g.visible = false;
     } else if (e.kind === 'boss') {
-      const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(e.size * 0.32, e.size * 0.65, 6, 10),
-        new THREE.MeshStandardMaterial({
-          color: 0x8b1e2d,
-          metalness: 0.25,
-          roughness: 0.4,
-          emissive: 0x330000,
-          emissiveIntensity: 0.25,
-        }),
-      );
-      body.position.y = e.size * 0.55;
-      body.castShadow = true;
-      const helm = new THREE.Mesh(
-        new THREE.SphereGeometry(e.size * 0.28, 8, 8),
-        new THREE.MeshStandardMaterial({ color: 0x222228, metalness: 0.6, roughness: 0.3 }),
-      );
-      helm.position.y = e.size * 1.05;
-      g.add(body, helm);
-      g.userData.body = body;
+      const vis = makeBossMonster(e.size, e.mini);
+      g.add(vis);
+      g.userData.body = vis.userData.body;
     }
     return g;
   }
@@ -598,8 +540,8 @@ export class Renderer {
         lab.style.display = e.alive ? 'block' : 'none';
         if (e.alive) {
           const hits = hitsRemaining(e.hp, snap.squad.unitCount, snap.squad.weaponId);
-          lab.innerHTML = `<div class="hits">${hits}</div><div class="hits-sub">${hitsWord(hits)}</div>`;
-          this.placeLabel(lab, e.x, 2.5, e.z, '');
+          lab.innerHTML = `<div class="boss-name">${weaponLabel(e.weaponId)}</div><div class="hits">${hits} ${hitsWord(hits)}</div>`;
+          this.placeLabel(lab, e.x, 2.7, e.z, '');
         }
       } else if (e.kind === 'horde') {
         lab.style.display = e.alive ? 'block' : 'none';
@@ -645,6 +587,169 @@ export class Renderer {
     el.style.left = `${(v.x * 0.5 + 0.5) * w}px`;
     el.style.top = `${(-v.y * 0.5 + 0.5) * h}px`;
   }
+}
+
+function std(color: number, extras: Record<string, unknown> = {}) {
+  return new THREE.MeshStandardMaterial({
+    color,
+    roughness: 0.45,
+    metalness: 0.2,
+    ...extras,
+  });
+}
+
+function makeWeaponCrate(weaponId: string): THREE.Group {
+  const g = new THREE.Group();
+  const crate = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.7, 0.85), std(0xc9a227, { metalness: 0.45, roughness: 0.35, emissive: 0x4a3a00, emissiveIntensity: 0.2 }));
+  crate.position.y = 0.42;
+  crate.castShadow = true;
+  crate.name = 'crateSpin';
+  const lid = new THREE.Mesh(new THREE.BoxGeometry(1.28, 0.08, 0.92), std(0x6a4a12));
+  lid.position.y = 0.8;
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(1.32, 0.12, 0.18), std(0xffee66, { emissive: 0xffcc33, emissiveIntensity: 0.6 }));
+  stripe.position.y = 0.42;
+  const gun = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.85), std(0x2a2a32, { metalness: 0.7, roughness: 0.25 }));
+  gun.position.set(0, 1.05, 0.05);
+  const stock = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.22, 0.28), std(0x3a2410));
+  stock.position.set(0, 0.92, -0.4);
+  const mag = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.22, 0.16), std(0x333338));
+  mag.position.set(0, 0.88, 0.05);
+  if (weaponId === 'laser') {
+    gun.material = std(0x44eeff, { emissive: 0x1188aa, emissiveIntensity: 0.7, metalness: 0.4 });
+  } else if (weaponId === 'shotgun') {
+    gun.scale.set(1.3, 1.1, 0.85);
+  }
+  g.add(crate, lid, stripe, gun, stock, mag);
+  return g;
+}
+
+function makeHazardVisual(subtype: string, width: number, depth: number): { group: THREE.Group; spin: THREE.Object3D | null } {
+  const g = new THREE.Group();
+  if (subtype === 'spikes') {
+    const base = new THREE.Mesh(new THREE.BoxGeometry(width, 0.18, depth), std(0x4a3030));
+    base.position.y = 0.08;
+    g.add(base);
+    const cols = Math.max(2, Math.round(width / 0.45));
+    for (let i = 0; i < cols; i++) {
+      const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.85, 5), std(0xcc3344, { metalness: 0.55, roughness: 0.25 }));
+      spike.position.set(-width / 2 + 0.3 + (i * (width - 0.6)) / Math.max(1, cols - 1), 0.52, 0);
+      spike.castShadow = true;
+      g.add(spike);
+    }
+    return { group: g, spin: null };
+  }
+  if (subtype === 'saw') {
+    const disc = new THREE.Mesh(
+      new THREE.CylinderGeometry(width * 0.42, width * 0.42, 0.12, 16),
+      std(0x8899aa, { metalness: 0.85, roughness: 0.2, emissive: 0x441111, emissiveIntensity: 0.2 }),
+    );
+    disc.rotation.z = Math.PI / 2;
+    disc.position.y = 0.7;
+    disc.castShadow = true;
+    const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.2, 8), std(0x333338, { metalness: 0.6 }));
+    hub.rotation.z = Math.PI / 2;
+    hub.position.y = 0.7;
+    g.add(disc, hub);
+    return { group: g, spin: disc };
+  }
+  if (subtype === 'laser') {
+    const post = new THREE.Mesh(new THREE.BoxGeometry(0.28, 1.6, 0.28), std(0x222228, { metalness: 0.5 }));
+    post.position.y = 0.8;
+    const beam = new THREE.Mesh(
+      new THREE.BoxGeometry(Math.max(0.18, width * 0.22), 1.35, 0.18),
+      new THREE.MeshStandardMaterial({
+        color: 0xff2266,
+        emissive: 0xff0044,
+        emissiveIntensity: 0.95,
+        transparent: true,
+        opacity: 0.85,
+      }),
+    );
+    beam.position.y = 0.85;
+    g.add(post, beam);
+    return { group: g, spin: null };
+  }
+  if (subtype === 'pit') {
+    const hole = new THREE.Mesh(new THREE.BoxGeometry(width, 0.08, depth), std(0x0a0a0c, { roughness: 0.9 }));
+    hole.position.y = 0.02;
+    const rim = new THREE.Mesh(new THREE.BoxGeometry(width + 0.25, 0.12, depth + 0.25), std(0x3a2a22));
+    rim.position.y = 0.04;
+    g.add(rim, hole);
+    return { group: g, spin: null };
+  }
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(width, 1.6, depth), std(0x8a8680, { roughness: 0.7 }));
+  wall.position.y = 0.8;
+  wall.castShadow = true;
+  const stripe = new THREE.Mesh(new THREE.BoxGeometry(width * 0.9, 0.18, depth + 0.04), std(0xffcc33, { emissive: 0xaa8800, emissiveIntensity: 0.35 }));
+  stripe.position.y = 0.8;
+  g.add(wall, stripe);
+  return { group: g, spin: null };
+}
+
+function makeBossMonster(size: number, mini: boolean): THREE.Group {
+  const s = size;
+  const g = new THREE.Group();
+  const hide = std(0x3a0c14, { roughness: 0.55, metalness: 0.15, emissive: 0x220008, emissiveIntensity: 0.22 });
+  const bone = std(0xc8b48a, { roughness: 0.4, metalness: 0.1 });
+  const claw = std(0x1a1a1c, { metalness: 0.45, roughness: 0.3 });
+  const body = new THREE.Mesh(new THREE.SphereGeometry(s * 0.42, 10, 8), hide);
+  body.scale.set(1.15, 0.85, 1.25);
+  body.position.y = s * 0.55;
+  body.castShadow = true;
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(s * 0.28, 8, 6), std(0x5a1420, { roughness: 0.7 }));
+  belly.position.set(0, s * 0.42, s * 0.12);
+  const head = new THREE.Mesh(new THREE.SphereGeometry(s * 0.28, 8, 8), hide);
+  head.position.set(0, s * 1.05, s * 0.18);
+  head.scale.set(1.1, 0.85, 1.25);
+  const jaw = new THREE.Mesh(new THREE.BoxGeometry(s * 0.38, s * 0.12, s * 0.32), hide);
+  jaw.position.set(0, s * 0.88, s * 0.32);
+  const hornL = new THREE.Mesh(new THREE.ConeGeometry(s * 0.08, s * 0.45, 5), bone);
+  hornL.position.set(-s * 0.18, s * 1.28, s * 0.05);
+  hornL.rotation.z = 0.45;
+  const hornR = hornL.clone();
+  hornR.position.x *= -1;
+  hornR.rotation.z *= -1;
+  const eyeMat = new THREE.MeshBasicMaterial({ color: mini ? 0xffaa33 : 0xff2244 });
+  const eyeL = new THREE.Mesh(new THREE.SphereGeometry(s * 0.07, 6, 6), eyeMat);
+  eyeL.position.set(-s * 0.1, s * 1.08, s * 0.4);
+  const eyeR = eyeL.clone();
+  eyeR.position.x *= -1;
+  const armGeo = new THREE.CapsuleGeometry(s * 0.08, s * 0.55, 3, 5);
+  const armL = new THREE.Mesh(armGeo, hide);
+  armL.position.set(-s * 0.48, s * 0.55, s * 0.05);
+  armL.rotation.z = 0.7;
+  const armR = armL.clone();
+  armR.position.x *= -1;
+  armR.rotation.z *= -1;
+  const clawL = new THREE.Mesh(new THREE.ConeGeometry(s * 0.07, s * 0.28, 4), claw);
+  clawL.position.set(-s * 0.72, s * 0.22, s * 0.22);
+  clawL.rotation.x = Math.PI / 2;
+  const clawR = clawL.clone();
+  clawR.position.x *= -1;
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(s * 0.09, s * 0.4, 3, 5), hide);
+  legL.position.set(-s * 0.18, s * 0.22, 0);
+  const legR = legL.clone();
+  legR.position.x *= -1;
+  g.add(body, belly, head, jaw, hornL, hornR, eyeL, eyeR, armL, armR, clawL, clawR, legL, legR);
+  if (!mini) {
+    const spike = new THREE.Mesh(new THREE.ConeGeometry(s * 0.1, s * 0.4, 4), bone);
+    spike.position.set(0, s * 0.95, -s * 0.25);
+    spike.rotation.x = -0.8;
+    g.add(spike);
+  }
+  g.userData.body = body;
+  return g;
+}
+
+function weaponLabel(id: string): string {
+  const map: Record<string, string> = {
+    pistol: 'Pistole',
+    smg: 'SMG bedna',
+    assault_rifle: 'Puška',
+    shotgun: 'Brokovnice',
+    laser: 'Laser',
+  };
+  return map[id] ?? 'Zbraň';
 }
 
 function makeGatePanel(color: number, x: number) {
@@ -698,7 +803,7 @@ function fmtGate(side: RuntimeGateSide | { op: string; value: number }): string 
     case 'subtract':
       return `−${v}`;
     case 'divide':
-      return `÷${v}`;
+      return `÷${(Math.round(side.value * 10) / 10).toString()}`;
     default:
       return '?';
   }

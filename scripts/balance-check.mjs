@@ -214,19 +214,24 @@ function applyGate(units, op, value) {
 
 /** Optimal: shoot add/mul gates toward ~40% of room to max; repair subtract toward 0 then add a bit */
 function shootBuff(side, optimal) {
-  if (!side || side.op === 'divide') return { ...side };
+  if (!side) return { ...side };
   const s = { ...side };
   if (!optimal) return s;
   if (s.op === 'add') {
-    // Uncapped add gates — optimal play pumps value without a 36 ceiling
     const max = s.maxValue;
     const bump = Math.max(4, Math.floor(s.value * 0.35) + 3);
     s.value = Number.isFinite(max) ? Math.min(max, s.value + bump) : s.value + bump;
   } else if (s.op === 'multiply') {
-    s.value = Math.min(s.maxValue ?? 3.5, Math.round((s.value + 0.2) * 10) / 10);
+    s.value = Math.min(s.maxValue ?? 8, Math.round((s.value + 0.4) * 10) / 10);
   } else if (s.op === 'subtract') {
     s.value = Math.max(0, s.value - 6);
     if (s.value <= 0) {
+      s.op = 'add';
+      s.value = 4;
+    }
+  } else if (s.op === 'divide') {
+    s.value = Math.max(1, s.value - 0.75);
+    if (s.value <= 1.05) {
       s.op = 'add';
       s.value = 4;
     }
