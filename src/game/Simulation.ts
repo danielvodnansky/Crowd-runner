@@ -525,15 +525,15 @@ export class Simulation {
       side.pulse = 1;
       return true;
     }
-    // Add gates are uncapped; multiply may still cap
+    // Gate values are uncapped — shooting can grow add/mul without a ceiling.
+    // Levels are authored so extreme armies do not arise under normal approach time.
     if (Number.isFinite(side.maxValue) && side.value >= side.maxValue) {
       side.pulse = 0.4;
       return false;
     }
     const next = side.value + side.shootGain;
     side.value = Number.isFinite(side.maxValue) ? Math.min(side.maxValue, next) : next;
-    if (side.op === 'multiply') side.value = Math.round(side.value * 10) / 10;
-    else side.value = Math.round(side.value * 10) / 10;
+    side.value = Math.round(side.value * 10) / 10;
     side.pulse = 1;
     return true;
   }

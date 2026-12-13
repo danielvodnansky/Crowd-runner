@@ -7,6 +7,7 @@ export const STEERING_SENSITIVITY_MAX = 1.45;
 export const SWIPE_FOR_FULL_TRACK = 0.65;
 
 export const LANE_WIDTH = 10;
+/** Render budget only — gameplay army size is uncapped; formation draws up to this many. */
 export const MAX_VISIBLE_UNITS = 100;
 export const MIN_UNITS = 1;
 

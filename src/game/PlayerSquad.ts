@@ -53,7 +53,8 @@ export class PlayerSquad {
         n = Math.floor(n / Math.max(1, value));
         break;
     }
-    this.unitCount = Math.max(MIN_UNITS, n);
+    // No army ceiling — level design keeps growth natural; only floor at MIN_UNITS.
+    this.unitCount = Math.max(MIN_UNITS, Math.floor(n));
   }
 
   killUnits(n: number) {
