@@ -1,23 +1,20 @@
 /**
- * Average Player Curve (APC) balance check
- *
- * Calibrated from continuous-time Boot Camp average-player simulation.
- * Parses src/game/levels.config.ts so authoring stays the source of truth.
- *
- * Pass when average player wins with margin; careless loses; peaks stay natural.
- * Mini bosses must die in the pass-through window (they do not block movement).
+ * APC +40% stricter balance check (20 levels)
+ * Parses levels.config.ts. Average wins with margin; careless loses.
+ * Mini soft-hold 0.28×; soak 0.60; final hard-block 0.15×.
  */
 import { readFileSync, existsSync } from 'fs';
 import { dirname, resolve } from 'path';
 import { fileURLToPath } from 'url';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-
-const BOSS_DAMAGE_FACTOR = 0.85;
+const BOSS_DAMAGE_FACTOR = 0.6;
 const BOSS_ENGAGE_RANGE = 20;
 const HORDE_ENGAGE = 12;
-const DESIGN_PEAK_ALERT = 80;
-
+const MINI_SPEED_MUL = 0.28;
+const FINAL_SPEED_MUL = 0.15;
+const MINI_HOLD_RANGE = 8;
+const DESIGN_PEAK_ALERT = 95;
 const WEAPONS = {
   pistol: { damage: 14, fireRate: 1.0 },
   smg: { damage: 11, fireRate: 2.4 },
@@ -26,16 +23,9 @@ const WEAPONS = {
   laser: { damage: 22, fireRate: 4.2 },
 };
 const SG = { add: 0.16, multiply: 0.01, subtract: 0.34, divide: 0.08 };
-const BANDS = Object.fromEntries(
-  Array.from({ length: 10 }, (_, i) => {
-    const id = i + 1;
-    return [id, [18 + id * 2, 50 + id * 3]];
-  }),
-);
-
 const PROFILES = {
-  average: { aim: 0.35, takeMul: 0.55, betterGate: 0.65, hazardChips: 1, bossChip: 0.4, shooters: 8, hitFrac: 0.4 },
-  careless: { aim: 0.1, takeMul: 0.15, betterGate: 0.25, hazardChips: 99, bossChip: 1.0, shooters: 6, hitFrac: 0.25 },
+  average: { aim: 0.32, takeMul: 0.5, betterGate: 0.58, hazardChips: 1, bossChip: 0.28, shooters: 8, hitFrac: 0.38 },
+  careless: { aim: 0.08, takeMul: 0.12, betterGate: 0.22, hazardChips: 99, bossChip: 1.0, shooters: 6, hitFrac: 0.22 },
 };
 
 function dps(units, weaponId) {
@@ -57,13 +47,12 @@ function growSide(side, units, weaponId, aimTime, profile) {
   const gain = s.shootGain ?? SG[s.op] ?? 0.16;
   const fr = (WEAPONS[weaponId] || WEAPONS.pistol).fireRate;
   const hits = fr * Math.min(units, profile.shooters) * profile.hitFrac * aimTime;
-  if (s.op === 'add') s.value += Math.min(1.5, hits * gain);
-  else if (s.op === 'multiply') { /* avg rarely farms mul */ }
+  if (s.op === 'add') s.value += Math.min(1.4, hits * gain);
   else if (s.op === 'subtract') {
-    s.value = Math.max(0, s.value - Math.min(2, hits * gain));
+    s.value = Math.max(0, s.value - Math.min(1.8, hits * gain));
     if (s.value <= 0) { s.op = 'add'; s.value = 1; }
   } else if (s.op === 'divide') {
-    s.value = Math.max(1, s.value - Math.min(0.5, hits * gain));
+    s.value = Math.max(1, s.value - Math.min(0.45, hits * gain));
     if (s.value <= 1.05) { s.op = 'add'; s.value = 2; }
   }
   return s;
@@ -95,7 +84,6 @@ function simulate(level, profileName) {
   let peak = units;
   const bossTtks = [];
   let hazChips = 0;
-
   const ents = level.entities.map((e) => {
     const x = { ...e };
     if (e.type === 'zombie_horde') Object.assign(x, { rem: e.count, hz: e.z, alive: true });
@@ -106,13 +94,16 @@ function simulate(level, profileName) {
     return x;
   });
 
-  while (z < level.length && units >= 1 && t < 90) {
+  while (z < level.length && units >= 1 && t < 150) {
     t += dt;
-    const blocked = ents.some(
-      (e) => e.type === 'boss' && e.alive && !e.mini && e.z - z < 6 && e.z - z > -1,
-    );
-    const spd = blocked ? speed * 0.15 : speed;
-    z += spd * dt;
+    let speedMul = 1;
+    for (const e of ents) {
+      if (e.type !== 'boss' || !e.alive) continue;
+      const dist = e.z - z;
+      if (e.mini && dist < MINI_HOLD_RANGE && dist > -1.2) speedMul = Math.min(speedMul, MINI_SPEED_MUL);
+      if (!e.mini && dist < 6 && dist > -1) speedMul = Math.min(speedMul, FINAL_SPEED_MUL);
+    }
+    z += speed * speedMul * dt;
     const cur = dps(units, weapon);
 
     for (const e of ents) {
@@ -158,14 +149,11 @@ function simulate(level, profileName) {
       if (Math.abs(z - e.z) < 0.85) {
         e.done = true;
         if (e.frontal) {
-          if (profileName === 'careless') {
-            return { win: false, units: 0, peak, weapon, time: t, bossTtks, reason: 'hazard' };
-          }
+          if (profileName === 'careless') return { win: false, units: 0, peak, weapon, time: t, bossTtks, reason: 'hazard' };
           continue;
         }
         if (hazChips < profile.hazardChips) {
-          const loss = Math.max(1, Math.ceil(units * (profileName === 'careless' ? 0.22 : 0.14)));
-          units = Math.max(0, units - loss);
+          units = Math.max(0, units - Math.max(1, Math.ceil(units * (profileName === 'careless' ? 0.22 : 0.14))));
           hazChips += 1;
           if (units < 1) return { win: false, units: 0, peak, weapon, time: t, bossTtks, reason: 'hazard' };
         }
@@ -176,12 +164,12 @@ function simulate(level, profileName) {
       if (e.type !== 'boss' || !e.alive) continue;
       const dist = e.z - z;
       if (dist <= BOSS_ENGAGE_RANGE && dist >= -0.5) {
-        if (e.engageT === 0) e.engageT = t;
+        if (!e.engageT) e.engageT = t;
         e.hpLeft -= cur * BOSS_DAMAGE_FACTOR * dt;
         e.chip += dt;
         if (e.chip >= 0.75) {
           e.chip = 0;
-          const loss = Math.max(1, Math.floor(units * 0.18 * profile.bossChip));
+          const loss = Math.max(1, Math.floor(units * 0.15 * profile.bossChip));
           units = Math.max(0, units - loss);
           if (units < 1) return { win: false, units: 0, peak, weapon, time: t, bossTtks, reason: 'boss_chip' };
         }
@@ -198,12 +186,7 @@ function simulate(level, profileName) {
   const minisAlive = ents.filter((e) => e.type === 'boss' && e.mini && e.alive).length;
   const win = !finalsAlive && minisAlive === 0 && units >= 1;
   return {
-    win,
-    units,
-    peak,
-    weapon,
-    time: t,
-    bossTtks,
+    win, units, peak, weapon, time: t, bossTtks,
     reason: win ? 'ok' : minisAlive ? 'mini_alive' : finalsAlive ? 'final_alive' : 'dead',
   };
 }
@@ -221,36 +204,22 @@ function parseLevels() {
     const body = m[8];
     const items = [];
     let mm;
-    const gateRe =
-      /\{ type: 'gate_pair', z: ([0-9.]+), left: (add|mul|sub|div)\(([^)]+)\), right: (add|mul|sub|div)\(([^)]+)\) \}/g;
+    const gateRe = /\{ type: 'gate_pair', z: ([0-9.]+), left: (add|mul|sub|div)\(([^)]+)\), right: (add|mul|sub|div)\(([^)]+)\) \}/g;
     while ((mm = gateRe.exec(body))) {
       items.push({
-        z: +mm[1],
-        type: 'gate_pair',
+        z: +mm[1], type: 'gate_pair',
         left: { op: opMap[mm[2]], value: +mm[3], shootGain: SG[opMap[mm[2]]] },
         right: { op: opMap[mm[4]], value: +mm[5], shootGain: SG[opMap[mm[4]]] },
       });
     }
-    const crateRe =
-      /\{ type: 'weapon_target', z: ([0-9.]+), x: [^,]+, hp: (\d+), weaponId: '([^']+)' \}/g;
-    while ((mm = crateRe.exec(body))) {
-      items.push({ z: +mm[1], type: 'weapon_target', hp: +mm[2], weaponId: mm[3] });
-    }
-    const hordeRe =
-      /\{ type: 'zombie_horde', z: ([0-9.]+), x: [^,]+, count: (\d+), hpPerZombie: (\d+), moveSpeed: ([0-9.]+), mix: '[^']+' \}/g;
-    while ((mm = hordeRe.exec(body))) {
-      items.push({ z: +mm[1], type: 'zombie_horde', count: +mm[2], hpPerZombie: +mm[3], moveSpeed: +mm[4] });
-    }
-    const hazRe =
-      /\{ type: 'static_hazard', z: ([0-9.]+), x: [^,]+, width: [^,]+, subtype: '[^']+'(, frontal: true)? \}/g;
-    while ((mm = hazRe.exec(body))) {
-      items.push({ z: +mm[1], type: 'static_hazard', frontal: !!mm[2] });
-    }
-    const bossRe =
-      /\{\s*type: 'boss',\s*z: ([0-9.]+),\s*name: '([^']+)',\s*hp: (\d+),\s*size: ([0-9.]+),\s*(mini: true,\s*)?(rewardWeapon: '([^']+)',\s*)?attack: '([^']+)',\s*\}/g;
-    while ((mm = bossRe.exec(body))) {
-      items.push({ z: +mm[1], type: 'boss', hp: +mm[3], mini: !!mm[5], rewardWeapon: mm[7] || undefined });
-    }
+    const crateRe = /\{ type: 'weapon_target', z: ([0-9.]+), x: [^,]+, hp: (\d+), weaponId: '([^']+)' \}/g;
+    while ((mm = crateRe.exec(body))) items.push({ z: +mm[1], type: 'weapon_target', hp: +mm[2], weaponId: mm[3] });
+    const hordeRe = /\{ type: 'zombie_horde', z: ([0-9.]+), x: [^,]+, count: (\d+), hpPerZombie: (\d+), moveSpeed: ([0-9.]+), mix: '[^']+' \}/g;
+    while ((mm = hordeRe.exec(body))) items.push({ z: +mm[1], type: 'zombie_horde', count: +mm[2], hpPerZombie: +mm[3], moveSpeed: +mm[4] });
+    const hazRe = /\{ type: 'static_hazard', z: ([0-9.]+), x: [^,]+, width: [^,]+, subtype: '[^']+'(, frontal: true)? \}/g;
+    while ((mm = hazRe.exec(body))) items.push({ z: +mm[1], type: 'static_hazard', frontal: !!mm[2] });
+    const bossRe = /\{\s*type: 'boss',\s*z: ([0-9.]+),\s*name: '([^']+)',\s*hp: (\d+),\s*size: ([0-9.]+),\s*(mini: true,\s*)?(rewardWeapon: '([^']+)',\s*)?attack: '([^']+)',\s*\}/g;
+    while ((mm = bossRe.exec(body))) items.push({ z: +mm[1], type: 'boss', hp: +mm[3], mini: !!mm[5], rewardWeapon: mm[7] || undefined });
     items.sort((a, b) => a.z - b.z);
     const zs = items.map((e) => e.z);
     let gapSum = 0;
@@ -268,25 +237,24 @@ function parseLevels() {
 const levels = parseLevels();
 if (!levels) { console.error('Failed to parse levels.config.ts'); process.exit(1); }
 
-console.log('Crowd Runner APC balance check (average-player)');
-console.log(`levels=${levels.length}  soak=${BOSS_DAMAGE_FACTOR}  engage=${BOSS_ENGAGE_RANGE}`);
+console.log('Crowd Runner APC+40% balance check');
+console.log(`levels=${levels.length}  soak=${BOSS_DAMAGE_FACTOR}  miniHold=${MINI_SPEED_MUL}`);
 let allPass = true;
 for (const level of levels) {
   const avg = simulate(level, 'average');
   const careless = simulate(level, 'careless');
-  const [lo, hi] = BANDS[level.levelId] || [20, 60];
-  const inBand = avg.peak >= lo && avg.peak <= hi;
+  const nBoss = level.entities.filter((e) => e.type === 'boss').length;
   const natural = avg.peak < DESIGN_PEAK_ALERT;
   const skillGap = avg.win && !careless.win;
-  const minisOk = (avg.bossTtks || []).filter((b) => b.mini).every((b) => b.ttk > 0 && b.ttk <= 3.2);
-  const finalsOk = (avg.bossTtks || []).filter((b) => !b.mini).every((b) => b.ttk >= 2.0 && b.ttk <= 8.0);
-  const margin = avg.units >= 6;
-  const pass = avg.win && skillGap && natural && minisOk && finalsOk && margin && avg.time < 240;
+  const bossesOk = avg.bossTtks.length === nBoss
+    && avg.bossTtks.filter((b) => b.mini).every((b) => b.ttk >= 1.7 && b.ttk <= 4.5)
+    && avg.bossTtks.filter((b) => !b.mini).every((b) => b.ttk >= 3.5 && b.ttk <= 9.0);
+  const margin = avg.units >= 4;
+  const pass = avg.win && skillGap && natural && bossesOk && margin && avg.time < 240;
   allPass = allPass && pass;
   console.log(`L${level.levelId} ${level.name}`);
-  console.log(`  average  peak=${avg.peak} end=${avg.units} weapon=${avg.weapon} time≈${avg.time.toFixed(1)}s win=${avg.win} reason=${avg.reason}`);
-  console.log(`  careless peak=${careless.peak} end=${careless.units} win=${careless.win}`);
-  console.log(`  band=[${lo},${hi}] inBand=${inBand} natural=${natural} skillGap=${skillGap} minisOk=${minisOk} finalsOk=${finalsOk} margin=${margin} ttks=${JSON.stringify(avg.bossTtks)} → ${pass ? 'PASS' : 'FAIL'}\n`);
+  console.log(`  average  peak=${avg.peak} end=${avg.units} time≈${avg.time.toFixed(1)}s win=${avg.win}`);
+  console.log(`  careless win=${careless.win}  bossesOk=${bossesOk} margin=${margin} ttks=${JSON.stringify(avg.bossTtks)} → ${pass ? 'PASS' : 'FAIL'}\n`);
 }
 if (!allPass) { console.error('Balance check FAILED'); process.exit(1); }
-console.log(`All ${levels.length} levels PASS (APC average-player).`);
+console.log(`All ${levels.length} levels PASS (APC+40%).`);

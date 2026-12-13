@@ -352,7 +352,9 @@ export class Simulation {
       return;
     }
 
-    const speed = this.squad.blocked ? this.level.baseSpeed * 0.15 : this.level.baseSpeed;
+    this.updateBossHoldFlags();
+    const speedMul = this.squad.blocked ? 0.15 : this.squad.miniHeld ? 0.28 : 1;
+    const speed = this.level.baseSpeed * speedMul;
     this.prevZ = this.squad.z;
     this.squad.z += speed * dt;
     this.squad.x += steerDx;
@@ -434,6 +436,11 @@ export class Simulation {
         e.slamX = null;
       }
     }
+    this.updateBossHoldFlags();
+  }
+
+  /** Final bosses hard-block; living minis soft-hold for tougher APC+40% HP. */
+  private updateBossHoldFlags() {
     this.squad.blocked = this.entities.some(
       (e) =>
         e.kind === 'boss' &&
@@ -441,6 +448,14 @@ export class Simulation {
         !e.mini &&
         e.z - this.squad.z < 6 &&
         e.z - this.squad.z > -1,
+    );
+    this.squad.miniHeld = this.entities.some(
+      (e) =>
+        e.kind === 'boss' &&
+        e.alive &&
+        !!e.mini &&
+        e.z - this.squad.z < 8 &&
+        e.z - this.squad.z > -1.2,
     );
   }
 

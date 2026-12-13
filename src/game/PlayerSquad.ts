@@ -10,8 +10,10 @@ export class PlayerSquad {
   z = 0;
   unitCount = MIN_UNITS;
   weaponId: WeaponId = 'pistol';
-  /** When true, forward motion slows/stops (boss contact / rigid block). */
+  /** When true, forward motion slows/stops (final boss hard block). */
   blocked = false;
+  /** Living mini boss in hold range — soft slow so tougher minis are fightable. */
+  miniHeld = false;
 
   reset(startUnits: number, weapon: WeaponId, startZ = 0) {
     this.x = 0;
@@ -19,6 +21,7 @@ export class PlayerSquad {
     this.unitCount = Math.max(MIN_UNITS, Math.floor(startUnits));
     this.weaponId = weapon;
     this.blocked = false;
+    this.miniHeld = false;
   }
 
   get radius(): number {
