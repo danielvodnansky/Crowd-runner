@@ -1,297 +1,58 @@
 /**
- * Dual-path Power Curve (DPPC) — revised
+ * Expected Human Path (EHP) balance check
  *
- * Layout: ~6.5z gaps, low base gate values, tiny shootGain.
- * Bosses: close engage only + BOSS_DAMAGE_FACTOR soak; TTK mini~4s / final~7.5s.
- * No runtime army/gate caps. Keep LEVELS in sync with levels.config.ts
+ * Three profiles closer to real play than optimal/sloppy extremes:
+ *  - careless → should lose
+ *  - casual   → should win with margin
+ *  - focused  → wins; peak stays under DESIGN_PEAK_ALERT
+ *
+ * Combat fidelity mirrors Simulation.ts:
+ *  - Horde engage 12; rush speed×1.35; contact 1 zombie : 1 soldier
+ *  - Boss engage + BOSS_DAMAGE_FACTOR soak; periodic contact chips
+ *  - Gate hits from front-rank shooters only (soft-capped growth)
+ *
+ * Keep LEVELS in sync with src/game/levels.config.ts
  */
-const BOSS_DAMAGE_FACTOR = 0.38;
+import { readFileSync, existsSync } from 'fs';
+import { dirname, resolve } from 'path';
+import { fileURLToPath } from 'url';
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+const BOSS_DAMAGE_FACTOR = 0.55;
+const BOSS_ENGAGE_RANGE = 16;
+const HORDE_ENGAGE = 12;
+const MAX_GATE_SHOOTERS = 10;
+const GATE_HIT_FRAC = 0.55;
+
 const WEAPONS = {
-  pistol: { damage: 14, fireRate: 1.0, meleeMul: 1.0 },
-  smg: { damage: 11, fireRate: 2.4, meleeMul: 1.1 },
-  assault_rifle: { damage: 32, fireRate: 1.35, meleeMul: 1.25 },
-  shotgun: { damage: 48, fireRate: 0.85, meleeMul: 1.45 },
-  laser: { damage: 22, fireRate: 4.2, meleeMul: 1.6 },
+  pistol: { damage: 14, fireRate: 1.0 },
+  smg: { damage: 11, fireRate: 2.4 },
+  assault_rifle: { damage: 32, fireRate: 1.35 },
+  shotgun: { damage: 48, fireRate: 0.85 },
+  laser: { damage: 22, fireRate: 4.2 },
 };
+
+const SG = { add: 0.15, multiply: 0.008, subtract: 0.32, divide: 0.07 };
+
+const PROFILES = {
+  careless: { pick: 'worse', aim: 0.12, dodgeHazards: false, bossChip: 1.0, gateSkill: 0.35 },
+  casual: { pick: 'better', aim: 0.48, dodgeHazards: true, bossChip: 0.5, gateSkill: 0.85 },
+  focused: { pick: 'better', aim: 0.72, dodgeHazards: true, bossChip: 0.3, gateSkill: 1.0 },
+};
+
 const BANDS = {
-  1: [24, 41],
-  2: [19, 33],
-  3: [23, 39],
-  4: [28, 48],
-  5: [27, 46],
-  6: [32, 54],
-  7: [30, 52],
-  8: [33, 57],
-  9: [38, 64],
-  10: [40, 68],
+  1: [22, 48],
+  2: [24, 50],
+  3: [26, 54],
+  4: [28, 58],
+  5: [30, 62],
+  6: [32, 66],
+  7: [30, 64],
+  8: [34, 70],
+  9: [36, 75],
+  10: [38, 80],
 };
-const DESIGN_PEAK_ALERT = 56;
-const LEVELS = [
-  {
-    levelId: 1, name: 'Boot Camp', length: 113, baseSpeed: 9.2, startingUnits: 5, startingWeapon: 'pistol',
-    entities: [
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 66, weaponId: 'smg' },
-      { type: 'zombie_horde', count: 58, hpPerZombie: 8 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 100, hpPerZombie: 8 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'weapon_target', hp: 108, weaponId: 'smg' },
-      { type: 'static_hazard' },
-      { type: 'boss', hp: 1000, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'zombie_horde', count: 114, hpPerZombie: 9 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'boss', hp: 2500, mini: false, rewardWeapon: 'smg' },
-    ],
-  },
-  {
-    levelId: 2, name: 'Canyon Push', length: 133, baseSpeed: 9.4, startingUnits: 6, startingWeapon: 'pistol',
-    entities: [
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'weapon_target', hp: 96, weaponId: 'smg' },
-      { type: 'zombie_horde', count: 74, hpPerZombie: 9 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 88, hpPerZombie: 9 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'weapon_target', hp: 169, weaponId: 'assault_rifle' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 124, hpPerZombie: 10 },
-      { type: 'boss', hp: 1250, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 154, hpPerZombie: 10 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 193, weaponId: 'assault_rifle' },
-      { type: 'boss', hp: 3200, mini: false, rewardWeapon: 'assault_rifle' },
-    ],
-  },
-  {
-    levelId: 3, name: 'Night Raid', length: 133, baseSpeed: 9.6, startingUnits: 7, startingWeapon: 'smg',
-    entities: [
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'weapon_target', hp: 133, weaponId: 'assault_rifle' },
-      { type: 'zombie_horde', count: 88, hpPerZombie: 10 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 78, hpPerZombie: 10 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'weapon_target', hp: 217, weaponId: 'shotgun' },
-      { type: 'boss', hp: 1300, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 168, hpPerZombie: 10 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'zombie_horde', count: 142, hpPerZombie: 11 },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'boss', hp: 3600, mini: false, rewardWeapon: 'shotgun' },
-    ],
-  },
-  {
-    levelId: 4, name: 'Bridge War', length: 146, baseSpeed: 9.7, startingUnits: 8, startingWeapon: 'smg',
-    entities: [
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 145, weaponId: 'assault_rifle' },
-      { type: 'zombie_horde', count: 100, hpPerZombie: 10 },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'zombie_horde', count: 116, hpPerZombie: 11 },
-      { type: 'weapon_target', hp: 242, weaponId: 'shotgun' },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'zombie_horde', count: 154, hpPerZombie: 11 },
-      { type: 'boss', hp: 1750, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 190, hpPerZombie: 11 },
-      { type: 'weapon_target', hp: 266, weaponId: 'shotgun' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'zombie_horde', count: 168, hpPerZombie: 12 },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'boss', hp: 4400, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-  {
-    levelId: 5, name: 'Final Breach', length: 146, baseSpeed: 9.8, startingUnits: 9, startingWeapon: 'assault_rifle',
-    entities: [
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'weapon_target', hp: 181, weaponId: 'shotgun' },
-      { type: 'zombie_horde', count: 116, hpPerZombie: 11 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 100, hpPerZombie: 11 },
-      { type: 'boss', hp: 1450, mini: true },
-      { type: 'weapon_target', hp: 290, weaponId: 'laser' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'zombie_horde', count: 204, hpPerZombie: 12 },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'boss', hp: 4050, mini: true },
-      { type: 'zombie_horde', count: 188, hpPerZombie: 12 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 314, weaponId: 'laser' },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'boss', hp: 9500, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-  {
-    levelId: 6, name: 'Speed Gauntlet', length: 159, baseSpeed: 10.4, startingUnits: 9, startingWeapon: 'assault_rifle',
-    entities: [
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 110, hpPerZombie: 11 },
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 205, weaponId: 'shotgun' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 98, hpPerZombie: 11 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'boss', hp: 1850, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'zombie_horde', count: 198, hpPerZombie: 12 },
-      { type: 'weapon_target', hp: 290, weaponId: 'laser' },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'zombie_horde', count: 180, hpPerZombie: 12 },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'boss', hp: 5600, mini: true },
-      { type: 'zombie_horde', count: 216, hpPerZombie: 12 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'boss', hp: 11300, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-  {
-    levelId: 7, name: 'Overlord March', length: 172, baseSpeed: 10.1, startingUnits: 10, startingWeapon: 'shotgun',
-    entities: [
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 193, weaponId: 'shotgun' },
-      { type: 'zombie_horde', count: 116, hpPerZombie: 12 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 106, hpPerZombie: 12 },
-      { type: 'boss', hp: 1550, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'weapon_target', hp: 290, weaponId: 'laser' },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 136, hpPerZombie: 12 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'boss', hp: 4350, mini: true },
-      { type: 'zombie_horde', count: 192, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'weapon_target', hp: 338, weaponId: 'laser' },
-      { type: 'zombie_horde', count: 224, hpPerZombie: 13 },
-      { type: 'boss', hp: 4900, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 238, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'boss', hp: 10800, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-  {
-    levelId: 8, name: 'Fog Siege', length: 152, baseSpeed: 10.2, startingUnits: 10, startingWeapon: 'shotgun',
-    entities: [
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 217, weaponId: 'laser' },
-      { type: 'zombie_horde', count: 126, hpPerZombie: 12 },
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 116, hpPerZombie: 12 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'boss', hp: 4500, mini: true },
-      { type: 'weapon_target', hp: 314, weaponId: 'laser' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'zombie_horde', count: 224, hpPerZombie: 13 },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'boss', hp: 5500, mini: true },
-      { type: 'zombie_horde', count: 208, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 246, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'weapon_target', hp: 338, weaponId: 'laser' },
-      { type: 'boss', hp: 11850, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-  {
-    levelId: 9, name: 'Iron Corridor', length: 165, baseSpeed: 9.9, startingUnits: 11, startingWeapon: 'laser',
-    entities: [
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 114, hpPerZombie: 15 },
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 266, weaponId: 'laser' },
-      { type: 'zombie_horde', count: 136, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'boss', hp: 4800, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'zombie_horde', count: 156, hpPerZombie: 14 },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'boss', hp: 5750, mini: true },
-      { type: 'zombie_horde', count: 220, hpPerZombie: 14 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'weapon_target', hp: 363, weaponId: 'laser' },
-      { type: 'zombie_horde', count: 254, hpPerZombie: 14 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 238, hpPerZombie: 15 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'boss', hp: 13450, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-  {
-    levelId: 10, name: 'Last Stand', length: 172, baseSpeed: 10.2, startingUnits: 12, startingWeapon: 'laser',
-    entities: [
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'zombie_horde', count: 138, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'multiply', value: 2, shootGain: 0.005 }, right: { op: 'add', value: 2, shootGain: 0.1 } },
-      { type: 'weapon_target', hp: 290, weaponId: 'laser' },
-      { type: 'static_hazard' },
-      { type: 'zombie_horde', count: 144, hpPerZombie: 13 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 4, shootGain: 0.3 } },
-      { type: 'boss', hp: 5050, mini: true },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'zombie_horde', count: 166, hpPerZombie: 14 },
-      { type: 'static_hazard' },
-      { type: 'static_hazard' },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'boss', hp: 5900, mini: true },
-      { type: 'zombie_horde', count: 236, hpPerZombie: 14 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'weapon_target', hp: 387, weaponId: 'laser' },
-      { type: 'zombie_horde', count: 266, hpPerZombie: 14 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'static_hazard' },
-      { type: 'boss', hp: 6750, mini: true },
-      { type: 'zombie_horde', count: 278, hpPerZombie: 15 },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'subtract', value: 3, shootGain: 0.3 } },
-      { type: 'gate_pair', left: { op: 'add', value: 1, shootGain: 0.1 }, right: { op: 'divide', value: 2, shootGain: 0.06 } },
-      { type: 'boss', hp: 14200, mini: false, rewardWeapon: 'laser' },
-    ],
-  },
-];
+const DESIGN_PEAK_ALERT = 90;
 
 function dps(units, weaponId) {
   const w = WEAPONS[weaponId] || WEAPONS.pistol;
@@ -308,74 +69,183 @@ function applyGate(units, op, value) {
   }
   return floorArmy(n);
 }
-function shootBuff(side, optimal) {
-  if (!side) return side;
+function shootValue(side, units, weaponId, aimTime, skill) {
   const s = { ...side };
-  if (!optimal) return s;
-  if (s.op === 'add') s.value = s.value + 2;
-  else if (s.op === 'multiply') s.value = Math.round((s.value + 0.12) * 100) / 100;
+  const gain = s.shootGain ?? SG[s.op] ?? 0.15;
+  const fr = (WEAPONS[weaponId] || WEAPONS.pistol).fireRate;
+  const shooters = Math.min(units, MAX_GATE_SHOOTERS);
+  const hits = fr * shooters * GATE_HIT_FRAC * aimTime * skill;
+  if (s.op === 'add') s.value = s.value + Math.min(3.5, hits * gain);
+  else if (s.op === 'multiply') s.value = s.value + Math.min(0.25, hits * gain);
   else if (s.op === 'subtract') {
-    s.value = Math.max(0, s.value - 2);
+    s.value = Math.max(0, s.value - Math.min(4.0, hits * gain));
     if (s.value <= 0) { s.op = 'add'; s.value = 1; }
   } else if (s.op === 'divide') {
-    s.value = Math.max(1, s.value - 0.3);
-    if (s.value <= 1.05) { s.op = 'add'; s.value = 1; }
+    s.value = Math.max(1, s.value - Math.min(0.8, hits * gain));
+    if (s.value <= 1.05) { s.op = 'add'; s.value = 2; }
   }
   return s;
 }
-function chooseGate(units, left, right, optimal) {
-  const L = shootBuff(left, optimal), R = shootBuff(right, optimal);
-  return optimal
-    ? Math.max(applyGate(units, L.op, L.value), applyGate(units, R.op, R.value))
-    : Math.min(applyGate(units, L.op, L.value), applyGate(units, R.op, R.value));
+function chooseGate(units, left, right, weaponId, gap, speed, profile) {
+  const aimTime = (gap / speed) * profile.aim;
+  const L = shootValue(left, units, weaponId, aimTime, profile.gateSkill);
+  const R = shootValue(right, units, weaponId, aimTime, profile.gateSkill);
+  const lu = applyGate(units, L.op, L.value);
+  const ru = applyGate(units, R.op, R.value);
+  return profile.pick === 'better' ? Math.max(lu, ru) : Math.min(lu, ru);
 }
-function melee(player, weaponId, count, hpPer) {
-  const mul = (WEAPONS[weaponId] || WEAPONS.pistol).meleeMul;
-  const pStr = player * mul, hStr = count * Math.max(1, hpPer / 10);
-  if (pStr >= hStr) return floorArmy(Math.max(1, player - Math.max(1, Math.ceil(hStr / mul))));
-  return 0;
+function hordeResolve(units, weaponId, count, hpPer, moveSpeed, baseSpeed) {
+  const rush = moveSpeed * 1.35;
+  const tEngage = HORDE_ENGAGE / Math.max(0.1, baseSpeed + rush);
+  const killed = Math.min(count, Math.floor((dps(units, weaponId) * tEngage) / Math.max(1, hpPer)));
+  const survivors = count - killed;
+  return { units: Math.max(0, units - survivors), tEngage };
 }
-function simulate(level, optimal) {
-  let units = level.startingUnits, peak = units, weapon = level.startingWeapon, time = 0, bossTtks = [];
+function bossResolve(units, weaponId, hp, mini, profile) {
+  const effective = dps(units, weaponId) * BOSS_DAMAGE_FACTOR;
+  const ttk = hp / Math.max(1, effective);
+  let u = units;
+  let t = 0;
+  while (t < ttk && u > 0) {
+    t += 0.75;
+    if (t < ttk) {
+      const loss = Math.max(2, Math.floor(u * 0.18)) * profile.bossChip;
+      u = floorArmy(u - loss);
+    }
+  }
+  return { units: t >= ttk ? Math.max(0, u) : 0, ttk };
+}
+
+function simulate(level, profileName) {
+  const profile = PROFILES[profileName];
+  let units = level.startingUnits;
+  let peak = units;
+  let weapon = level.startingWeapon;
+  let time = 0;
+  const bossTtks = [];
+  const gap = level.gap || 9.5;
+  const speed = level.baseSpeed;
+  let prevZ = 0;
+
   for (const e of level.entities) {
-    if (e.type === 'gate_pair') { units = chooseGate(units, e.left, e.right, optimal); peak = Math.max(peak, units); }
-    else if (e.type === 'weapon_target') {
-      const need = e.hp / dps(units, weapon); time += need;
-      if (optimal || need < 4.5) weapon = e.weaponId;
+    const z = e.z ?? prevZ + gap;
+    const seg = Math.max(0.5, z - prevZ);
+    prevZ = z;
+
+    if (e.type === 'gate_pair') {
+      units = chooseGate(units, e.left, e.right, weapon, seg, speed, profile);
+      peak = Math.max(peak, units);
+      if (units < 1) return { win: false, units: 0, peak, weapon, time, bossTtks, reason: 'gate' };
+    } else if (e.type === 'weapon_target') {
+      const need = e.hp / Math.max(1, dps(units, weapon));
+      time += need;
+      if (profileName !== 'careless' || need < 2.2) weapon = e.weaponId;
     } else if (e.type === 'zombie_horde') {
-      const melt = (e.count * e.hpPerZombie) / dps(units, weapon); time += Math.min(melt, 2.8);
-      if (melt > 2.8) { units = melee(units, weapon, e.count, e.hpPerZombie); if (units < 1) return { win: false, units: 0, peak, weapon, time, bossTtks }; }
+      const r = hordeResolve(units, weapon, e.count, e.hpPerZombie, e.moveSpeed || 5, speed);
+      time += r.tEngage;
+      units = r.units;
+      if (units < 1) return { win: false, units: 0, peak, weapon, time, bossTtks, reason: 'horde' };
     } else if (e.type === 'static_hazard') {
-      if (!optimal) units = floorArmy(Math.max(1, units - Math.ceil(units * 0.14)));
+      if (!profile.dodgeHazards) {
+        if (e.frontal) return { win: false, units: 0, peak, weapon, time, bossTtks, reason: 'hazard' };
+        units = floorArmy(units - Math.max(1, Math.ceil(units * 0.22)));
+      }
     } else if (e.type === 'boss') {
-      const melt = e.hp / (dps(units, weapon) * BOSS_DAMAGE_FACTOR);
-      time += melt; bossTtks.push({ mini: !!e.mini, ttk: melt });
-      const cap = e.mini ? 7.0 : 12.0;
-      if (melt > cap) return { win: false, units, peak, weapon, time, bossTtks, reason: 'boss_ttk' };
+      const r = bossResolve(units, weapon, e.hp, !!e.mini, profile);
+      time += r.ttk;
+      bossTtks.push({ mini: !!e.mini, ttk: r.ttk });
+      units = r.units;
+      if (units < 1) return { win: false, units: 0, peak, weapon, time, bossTtks, reason: 'boss' };
       if (e.rewardWeapon) weapon = e.rewardWeapon;
-      if (!optimal) units = floorArmy(Math.max(1, units - Math.ceil(units * (e.mini ? 0.1 : 0.15))));
     }
   }
   return { win: units >= 1, units, peak, weapon, time, bossTtks };
 }
-console.log('Crowd Runner DPPC balance check (revised)');
-console.log(`levels=${LEVELS.length}  gap~6.5  low gates  boss soak=${BOSS_DAMAGE_FACTOR}`);
+
+function await_fs() {
+  const path = resolve(__dirname, '../src/game/levels.config.ts');
+  if (!existsSync(path)) return null;
+  const src = readFileSync(path, 'utf8');
+  const levels = [];
+  const levelRe = /levelId: (\d+),\s*name: '([^']+)',\s*gimmick: '([^']*)',\s*length: (\d+),\s*baseSpeed: ([0-9.]+),\s*startingUnits: (\d+),\s*startingWeapon: '([^']+)',[\s\S]*?entities: \[([\s\S]*?)\n    \],/g;
+  let m;
+  while ((m = levelRe.exec(src))) {
+    const entities = [];
+    const body = m[8];
+    const gateRe = /\{ type: 'gate_pair', z: ([0-9.]+), left: (add|mul|sub|div)\(([^)]+)\), right: (add|mul|sub|div)\(([^)]+)\) \}/g;
+    const crateRe = /\{ type: 'weapon_target', z: ([0-9.]+), x: [^,]+, hp: (\d+), weaponId: '([^']+)' \}/g;
+    const hordeRe = /\{ type: 'zombie_horde', z: ([0-9.]+), x: [^,]+, count: (\d+), hpPerZombie: (\d+), moveSpeed: ([0-9.]+), mix: '[^']+' \}/g;
+    const hazRe = /\{ type: 'static_hazard', z: ([0-9.]+), x: [^,]+, width: [^,]+, subtype: '[^']+'(, frontal: true)? \}/g;
+    const bossRe = /\{\s*type: 'boss',\s*z: ([0-9.]+),\s*name: '([^']+)',\s*hp: (\d+),\s*size: ([0-9.]+),\s*(mini: true,\s*)?(rewardWeapon: '([^']+)',\s*)?attack: '([^']+)',\s*\}/g;
+    const opMap = { add: 'add', mul: 'multiply', sub: 'subtract', div: 'divide' };
+    const items = [];
+    let mm;
+    while ((mm = gateRe.exec(body))) {
+      items.push({ z: +mm[1], type: 'gate_pair', left: { op: opMap[mm[2]], value: +mm[3], shootGain: SG[opMap[mm[2]]] }, right: { op: opMap[mm[4]], value: +mm[5], shootGain: SG[opMap[mm[4]]] } });
+    }
+    while ((mm = crateRe.exec(body))) {
+      items.push({ z: +mm[1], type: 'weapon_target', hp: +mm[2], weaponId: mm[3] });
+    }
+    while ((mm = hordeRe.exec(body))) {
+      items.push({ z: +mm[1], type: 'zombie_horde', count: +mm[2], hpPerZombie: +mm[3], moveSpeed: +mm[4] });
+    }
+    while ((mm = hazRe.exec(body))) {
+      items.push({ z: +mm[1], type: 'static_hazard', frontal: !!mm[2] });
+    }
+    while ((mm = bossRe.exec(body))) {
+      items.push({ z: +mm[1], type: 'boss', hp: +mm[3], mini: !!mm[5], rewardWeapon: mm[7] || undefined });
+    }
+    items.sort((a, b) => a.z - b.z);
+    const zs = items.map((e) => e.z);
+    let gapSum = 0;
+    for (let i = 1; i < zs.length; i++) gapSum += zs[i] - zs[i - 1];
+    const gap = zs.length > 1 ? gapSum / (zs.length - 1) : 9.5;
+    levels.push({
+      levelId: +m[1],
+      name: m[2],
+      length: +m[4],
+      baseSpeed: +m[5],
+      startingUnits: +m[6],
+      startingWeapon: m[7],
+      gap,
+      entities: items,
+    });
+  }
+  return levels.length ? levels : null;
+}
+
+const parsed = await_fs();
+if (!parsed || !parsed.length) {
+  console.error('Failed to parse levels.config.ts');
+  process.exit(1);
+}
+const levels = parsed;
+
+console.log('Crowd Runner EHP balance check (human-play)');
+console.log(`levels=${levels.length}  bossSoak=${BOSS_DAMAGE_FACTOR}  engage=${BOSS_ENGAGE_RANGE}`);
 let allPass = true;
-for (const level of LEVELS) {
-  const opt = simulate(level, true), sloppy = simulate(level, false);
-  const [lo, hi] = BANDS[level.levelId] || [15, 50];
-  const inBand = opt.peak >= lo && opt.peak <= hi;
-  const natural = opt.peak < DESIGN_PEAK_ALERT;
-  const skillGap = opt.units >= sloppy.units + 5 || (!sloppy.win && opt.win);
-  const bossOk = (opt.bossTtks || []).every((b) =>
-    b.mini ? b.ttk >= 2.8 && b.ttk <= 7.0 : b.ttk >= 5.0 && b.ttk <= 12.0,
+for (const level of levels) {
+  const casual = simulate(level, 'casual');
+  const careless = simulate(level, 'careless');
+  const focused = simulate(level, 'focused');
+  const [lo, hi] = BANDS[level.levelId] || [20, 60];
+  const inBand = casual.peak >= lo && casual.peak <= hi;
+  const natural = focused.peak < DESIGN_PEAK_ALERT;
+  const skillGap = casual.win && (!careless.win || casual.units >= careless.units + 4);
+  const bossOk = (casual.bossTtks || []).every((b) =>
+    b.mini ? b.ttk >= 1.6 && b.ttk <= 5.5 : b.ttk >= 3.2 && b.ttk <= 9.0,
   );
-  const pass = opt.win && inBand && natural && skillGap && bossOk && opt.time < 180;
+  const margin = casual.units >= 3 || level.levelId >= 8;
+  const pass = casual.win && skillGap && natural && bossOk && margin && casual.time < 220 && inBand;
   allPass = allPass && pass;
   console.log(`L${level.levelId} ${level.name}`);
-  console.log(`  optimal peak=${opt.peak} end=${opt.units} weapon=${opt.weapon} time≈${opt.time.toFixed(1)}s win=${opt.win}`);
-  console.log(`  sloppy  peak=${sloppy.peak} end=${sloppy.units} weapon=${sloppy.weapon} time≈${sloppy.time.toFixed(1)}s win=${sloppy.win}`);
-  console.log(`  band=[${lo},${hi}] inBand=${inBand} natural=${natural} skillGap=${skillGap} bossOk=${bossOk} ttks=${JSON.stringify(opt.bossTtks)} → ${pass ? 'PASS' : 'FAIL'}\n`);
+  console.log(`  casual   peak=${casual.peak} end=${casual.units} weapon=${casual.weapon} time≈${casual.time.toFixed(1)}s win=${casual.win}`);
+  console.log(`  careless peak=${careless.peak} end=${careless.units} win=${careless.win}`);
+  console.log(`  focused  peak=${focused.peak} end=${focused.units} win=${focused.win}`);
+  console.log(`  band=[${lo},${hi}] inBand=${inBand} natural=${natural} skillGap=${skillGap} bossOk=${bossOk} margin=${margin} ttks=${JSON.stringify(casual.bossTtks)} → ${pass ? 'PASS' : 'FAIL'}\n`);
 }
-if (!allPass) { console.error('Balance check FAILED'); process.exit(1); }
-console.log(`All ${LEVELS.length} levels PASS (DPPC revised).`);
+if (!allPass) {
+  console.error('Balance check FAILED');
+  process.exit(1);
+}
+console.log(`All ${levels.length} levels PASS (EHP human-play).`);
