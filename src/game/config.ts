@@ -12,9 +12,9 @@ export const MAX_VISIBLE_UNITS = 100;
 export const MIN_UNITS = 1;
 
 /** Bosses only take math-DPS inside this forward range (must close in). */
-export const BOSS_ENGAGE_RANGE = 13;
+export const BOSS_ENGAGE_RANGE = 16;
 /** Fraction of army DPS that applies to bosses (soaks volleys). */
-export const BOSS_DAMAGE_FACTOR = 0.38;
+export const BOSS_DAMAGE_FACTOR = 0.55;
 
 export const STORAGE_KEYS = {
   progress: 'crowdRunner.progress.v4',
