@@ -1,5 +1,6 @@
 import {
   LANE_WIDTH,
+  MAX_ARMY,
   MIN_UNITS,
   formationRadius,
 } from './config';
@@ -16,7 +17,7 @@ export class PlayerSquad {
   reset(startUnits: number, weapon: WeaponId, startZ = 0) {
     this.x = 0;
     this.z = startZ;
-    this.unitCount = Math.max(MIN_UNITS, Math.floor(startUnits));
+    this.unitCount = Math.min(MAX_ARMY, Math.max(MIN_UNITS, Math.floor(startUnits)));
     this.weaponId = weapon;
     this.blocked = false;
   }
@@ -53,7 +54,7 @@ export class PlayerSquad {
         n = Math.floor(n / Math.max(1, value));
         break;
     }
-    this.unitCount = Math.max(MIN_UNITS, n);
+    this.unitCount = Math.min(MAX_ARMY, Math.max(MIN_UNITS, n));
   }
 
   killUnits(n: number) {
