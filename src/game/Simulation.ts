@@ -1,4 +1,6 @@
-import { LANE_WIDTH, footprintKills, meleeExchange } from './config';
+import { LANE_WIDTH, footprintKills } from './config';
+import { formationSlot, visibleCount } from './Formation';
+import { resolveBulletGateHit } from './GateHits';
 import { PlayerSquad } from './PlayerSquad';
 import { armyDps, getWeapon, type WeaponId } from './Weapons';
 import {
@@ -11,6 +13,7 @@ import {
 } from './levels.config';
 
 export type GamePhase = 'ready' | 'playing' | 'won' | 'lost';
+export type ZombieType = 'normal' | 'runner' | 'tank';
 
 export interface FloatText {
   id: number;
@@ -26,12 +29,16 @@ export interface Projectile {
   id: number;
   x: number;
   z: number;
+  prevX: number;
+  prevZ: number;
   vx: number;
   vz: number;
   damage: number;
   alive: boolean;
   color: number;
   scale: number;
+  /** Formation slot that fired (for muzzle VFX) */
+  shooter: number;
 }
 
 export interface RuntimeGateSide {
@@ -40,8 +47,8 @@ export interface RuntimeGateSide {
   shootGain: number;
   maxValue: number;
   shootable: boolean;
-  /** Visual pulse 0..1 after a shoot tick */
   pulse: number;
+  hitCount: number;
 }
 
 export interface RuntimeGate {
@@ -52,8 +59,6 @@ export interface RuntimeGate {
   right: RuntimeGateSide;
   halfWidth: number;
   triggered: boolean;
-  hitAccLeft: number;
-  hitAccRight: number;
 }
 
 export interface RuntimeWeaponTarget {
@@ -79,17 +84,32 @@ export interface RuntimeHazard {
   hit: boolean;
 }
 
+export interface RuntimeZombie {
+  id: number;
+  x: number;
+  z: number;
+  hp: number;
+  maxHp: number;
+  type: ZombieType;
+  speed: number;
+  radius: number;
+  alive: boolean;
+  phase: number;
+}
+
 export interface RuntimeHorde {
   kind: 'horde';
   id: number;
   z: number;
   x: number;
+  /** Alive count (derived) */
   count: number;
   maxCount: number;
   hpPerZombie: number;
   moveSpeed: number;
   totalHp: number;
   alive: boolean;
+  zombies: RuntimeZombie[];
 }
 
 export interface RuntimeBoss {
@@ -129,6 +149,7 @@ export interface SimEvent {
     | 'boss_dead'
     | 'crate_break'
     | 'unit_loss'
+    | 'muzzle'
     | 'win'
     | 'lose';
   payload?: Record<string, unknown>;
@@ -152,6 +173,7 @@ export interface SimSnapshot {
   floats: FloatText[];
   dps: number;
   events: SimEvent[];
+  time: number;
 }
 
 let nextId = 1;
@@ -168,7 +190,18 @@ function toRuntimeSide(side: GateSide): RuntimeGateSide {
     maxValue: d.maxValue,
     shootable: d.shootable,
     pulse: 0,
+    hitCount: 0,
   };
+}
+
+function zombieStats(type: ZombieType, baseHp: number, baseSpeed: number) {
+  if (type === 'runner') {
+    return { hp: Math.max(4, Math.floor(baseHp * 0.55)), speed: baseSpeed * 1.65 || 3.2, radius: 0.22 };
+  }
+  if (type === 'tank') {
+    return { hp: Math.floor(baseHp * 2.4), speed: (baseSpeed || 1.6) * 0.55, radius: 0.38 };
+  }
+  return { hp: baseHp, speed: baseSpeed || 0, radius: 0.28 };
 }
 
 export class Simulation {
@@ -179,7 +212,9 @@ export class Simulation {
   projectiles: Projectile[] = [];
   floats: FloatText[] = [];
   events: SimEvent[] = [];
+  time = 0;
   private fireAcc = 0;
+  private fireSlot = 0;
   private prevZ = 0;
   private finishArmed = false;
 
@@ -191,8 +226,10 @@ export class Simulation {
     this.floats = [];
     this.events = [];
     this.fireAcc = 0;
+    this.fireSlot = 0;
     this.prevZ = 0;
     this.finishArmed = false;
+    this.time = 0;
     this.phase = 'ready';
   }
 
@@ -211,8 +248,6 @@ export class Simulation {
           right: toRuntimeSide(e.right),
           halfWidth: e.halfWidth ?? LANE_WIDTH / 2,
           triggered: false,
-          hitAccLeft: 0,
-          hitAccRight: 0,
         };
       case 'weapon_target':
         return {
@@ -237,19 +272,48 @@ export class Simulation {
           frontal: !!e.frontal || e.subtype === 'wall',
           hit: false,
         };
-      case 'zombie_horde':
+      case 'zombie_horde': {
+        const mix = e.mix ?? 'mixed';
+        const zombies: RuntimeZombie[] = [];
+        const n = e.count;
+        for (let i = 0; i < n; i++) {
+          let type: ZombieType = 'normal';
+          if (mix === 'runners') type = 'runner';
+          else if (mix === 'tanks') type = 'tank';
+          else if (mix === 'mixed') {
+            const r = i % 7;
+            type = r === 0 ? 'tank' : r <= 2 ? 'runner' : 'normal';
+          }
+          const st = zombieStats(type, e.hpPerZombie, e.moveSpeed);
+          const slot = formationSlot(i, n, e.x, e.z, 1.2 + Math.sqrt(n) * 0.12);
+          zombies.push({
+            id: uid(),
+            x: slot.x,
+            z: slot.z,
+            hp: st.hp,
+            maxHp: st.hp,
+            type,
+            speed: st.speed,
+            radius: st.radius,
+            alive: true,
+            phase: slot.phase,
+          });
+        }
+        const totalHp = zombies.reduce((s, z) => s + z.hp, 0);
         return {
           kind: 'horde',
           id: uid(),
           z: e.z,
           x: e.x,
-          count: e.count,
-          maxCount: e.count,
+          count: n,
+          maxCount: n,
           hpPerZombie: e.hpPerZombie,
           moveSpeed: e.moveSpeed,
-          totalHp: e.count * e.hpPerZombie,
+          totalHp,
           alive: true,
+          zombies,
         };
+      }
       case 'boss':
         return {
           kind: 'boss',
@@ -273,6 +337,7 @@ export class Simulation {
 
   tick(dt: number, steerDx: number) {
     this.events = [];
+    this.time += dt;
     if (this.phase !== 'playing') {
       this.updateFloats(dt);
       this.decayGatePulses(dt);
@@ -291,7 +356,7 @@ export class Simulation {
     this.updateProjectiles(dt);
     this.resolveGates();
     this.resolveHazards();
-    this.resolveHordeContact();
+    this.resolveZombieContact();
     this.resolveBossContact();
     this.checkFinish();
     this.updateFloats(dt);
@@ -306,17 +371,33 @@ export class Simulation {
   private decayGatePulses(dt: number) {
     for (const e of this.entities) {
       if (e.kind !== 'gate') continue;
-      e.left.pulse = Math.max(0, e.left.pulse - dt * 4);
-      e.right.pulse = Math.max(0, e.right.pulse - dt * 4);
+      e.left.pulse = Math.max(0, e.left.pulse - dt * 5);
+      e.right.pulse = Math.max(0, e.right.pulse - dt * 5);
     }
   }
 
   private updateHordes(dt: number) {
     for (const e of this.entities) {
       if (e.kind !== 'horde' || !e.alive) continue;
-      if (e.moveSpeed > 0 && e.z > this.squad.z + 1) {
-        e.z -= e.moveSpeed * dt;
+      let alive = 0;
+      let hp = 0;
+      let sumZ = 0;
+      for (const z of e.zombies) {
+        if (!z.alive) continue;
+        // Walk toward squad on Z; runners/tanks use own speed
+        if (z.speed > 0 && z.z > this.squad.z + 0.4) {
+          z.z -= z.speed * dt;
+          // slight lateral drift toward squad x
+          z.x += (this.squad.x - z.x) * Math.min(1, 0.35 * dt);
+        }
+        alive++;
+        hp += z.hp;
+        sumZ += z.z;
       }
+      e.count = alive;
+      e.totalHp = hp;
+      e.alive = alive > 0;
+      if (alive > 0) e.z = sumZ / alive;
     }
   }
 
@@ -350,95 +431,79 @@ export class Simulation {
     );
   }
 
+  /**
+   * Each soldier fires real bullets from their formation slot.
+   * Shot rate ≈ weapon.fireRate × unitCount (capped for perf).
+   * Gate increments come ONLY from these bullets.
+   */
   private fire(dt: number) {
     const w = this.squad.weapon;
-    const rate = w.fireRate * (1 + Math.min(8, Math.sqrt(this.squad.unitCount) * 0.35));
-    this.fireAcc += dt * rate;
-    const dps = armyDps(this.squad.unitCount, this.squad.weaponId);
-    this.applyMathDamage(dt, dps);
-    this.applyGateShots(dt, rate);
+    const units = this.squad.unitCount;
+    const vis = visibleCount(units);
+    // Total shots/sec from whole squad; shotgun multiplies pellets visually less often
+    const shotsPerSec = w.fireRate * Math.min(units, 48);
+    this.fireAcc += dt * shotsPerSec;
 
+    // Math DPS still melts crates/hordes/bosses (gates excluded)
+    this.applyMathDamage(dt, armyDps(units, this.squad.weaponId));
+
+    const pellets = w.id === 'shotgun' ? 3 : 1;
     while (this.fireAcc >= 1) {
       this.fireAcc -= 1;
-      const pellets = w.id === 'shotgun' ? 5 : 1;
-      for (let i = 0; i < pellets; i++) {
+      const slot = this.fireSlot % vis;
+      this.fireSlot++;
+      const pos = formationSlot(slot, vis, this.squad.x, this.squad.z, this.squad.radius);
+      for (let p = 0; p < pellets; p++) {
         const spread = (Math.random() - 0.5) * w.spread * 2;
+        const x = pos.x + spread * 0.15;
+        const z = pos.z + 0.55;
         this.projectiles.push({
           id: uid(),
-          x: this.squad.x + spread * 0.4,
-          z: this.squad.z + 1.2,
-          vx: spread * 8,
+          x,
+          z,
+          prevX: x,
+          prevZ: z,
+          vx: spread * 6,
           vz: w.projectileSpeed,
           damage: w.damage,
           alive: true,
           color: w.tracerColor,
-          scale: w.tracerScale,
+          scale: w.tracerScale * (w.id === 'shotgun' ? 0.7 : 1),
+          shooter: slot,
         });
       }
+      this.events.push({
+        type: 'muzzle',
+        payload: { x: pos.x, z: pos.z + 0.5, slot },
+      });
     }
-    if (this.projectiles.length > 120) {
-      this.projectiles = this.projectiles.filter((p) => p.alive).slice(-80);
+
+    if (this.projectiles.length > 220) {
+      this.projectiles = this.projectiles.filter((p) => p.alive).slice(-160);
     }
   }
 
-  /**
-   * Classic ad mechanic: while a shootable gate is ahead, hits raise its value.
-   * Aim side by squad.x (left half / right half).
-   */
-  private applyGateShots(dt: number, fireRate: number) {
-    const range = 32;
-    for (const e of this.entities) {
-      if (e.kind !== 'gate' || e.triggered) continue;
-      const dz = e.z - this.squad.z;
-      if (dz < 1 || dz > range) continue;
-
-      const aimingLeft = this.squad.x < 0;
-      const side = aimingLeft ? e.left : e.right;
-      if (!side.shootable) continue;
-
-      // Slow readable growth: ~1 gain tick per ~0.35–0.7s at pistol, mild crowd scale
-      const hitRate = fireRate * (0.22 + Math.min(0.35, Math.sqrt(this.squad.unitCount) * 0.035));
-      if (aimingLeft) e.hitAccLeft += hitRate * dt;
-      else e.hitAccRight += hitRate * dt;
-
-      const acc = aimingLeft ? e.hitAccLeft : e.hitAccRight;
-      const whole = Math.floor(acc);
-      if (whole <= 0) continue;
-      if (aimingLeft) e.hitAccLeft -= whole;
-      else e.hitAccRight -= whole;
-
-      for (let i = 0; i < whole; i++) {
-        if (!this.bumpGateSide(side)) break;
-      }
-      if (whole > 0) {
-        side.pulse = 1;
-        this.events.push({
-          type: 'gate_shot',
-          payload: { gateId: e.id, side: aimingLeft ? 'left' : 'right', value: side.value },
-        });
-      }
-    }
-  }
-
-  private bumpGateSide(side: RuntimeGateSide): boolean {
+  bumpGateSide(side: RuntimeGateSide): boolean {
     if (!side.shootable) return false;
+    side.hitCount++;
     if (side.op === 'subtract') {
       side.value = Math.max(0, side.value - side.shootGain);
       if (side.value <= 0) {
         side.op = 'add';
         side.value = 0;
       }
+      side.pulse = 1;
       return true;
     }
     if (side.op === 'divide') return false;
-    if (side.value >= side.maxValue) return false;
-    side.value = Math.min(side.maxValue, side.value + side.shootGain);
-    // multiply: keep one decimal
-    if (side.op === 'multiply') {
-      side.value = Math.round(side.value * 10) / 10;
-    } else {
-      side.value = Math.round(side.value);
+    if (side.value >= side.maxValue) {
+      side.pulse = 0.4;
+      return false;
     }
+    side.value = Math.min(side.maxValue, side.value + side.shootGain);
+    if (side.op === 'multiply') side.value = Math.round(side.value * 10) / 10;
+    else side.value = Math.round(side.value * 10) / 10;
+    side.pulse = 1;
     return true;
   }
 
@@ -451,7 +516,10 @@ export class Simulation {
           (e.kind === 'horde' && e.alive) ||
           (e.kind === 'boss' && e.alive),
       )
-      .filter((e) => e.z >= this.squad.z - 0.5 && e.z <= this.squad.z + 38)
+      .filter((e) => {
+        const maxR = e.kind === 'horde' ? 22 : 38;
+        return e.z >= this.squad.z - 0.5 && e.z <= this.squad.z + maxR;
+      })
       .sort((a, b) => a.z - b.z);
 
     for (const t of targets) {
@@ -462,20 +530,7 @@ export class Simulation {
         remaining -= deal;
         if (t.hp <= 0) this.breakWeapon(t);
       } else if (t.kind === 'horde') {
-        const deal = Math.min(t.totalHp, remaining);
-        t.totalHp -= deal;
-        remaining -= deal;
-        const newCount = Math.max(0, Math.ceil(t.totalHp / t.hpPerZombie));
-        if (newCount < t.count) {
-          const died = t.count - newCount;
-          t.count = newCount;
-          this.events.push({ type: 'horde_kill', payload: { id: t.id, died } });
-        }
-        if (t.totalHp <= 0 || t.count <= 0) {
-          t.alive = false;
-          t.count = 0;
-          this.pushFloat(t.x, 2, t.z, 'CLEAR', '#aaffaa');
-        }
+        remaining = this.damageHorde(t, remaining);
       } else if (t.kind === 'boss') {
         const deal = Math.min(t.hp, remaining);
         t.hp -= deal;
@@ -486,41 +541,83 @@ export class Simulation {
     }
   }
 
+  private damageHorde(h: RuntimeHorde, damage: number): number {
+    let left = damage;
+    const alive = h.zombies.filter((z) => z.alive).sort((a, b) => a.z - b.z);
+    for (const z of alive) {
+      if (left <= 0) break;
+      const deal = Math.min(z.hp, left);
+      z.hp -= deal;
+      left -= deal;
+      if (z.hp <= 0) {
+        z.alive = false;
+        this.events.push({ type: 'horde_kill', payload: { id: h.id, x: z.x, z: z.z } });
+      }
+    }
+    h.count = h.zombies.filter((z) => z.alive).length;
+    h.totalHp = h.zombies.reduce((s, z) => s + (z.alive ? z.hp : 0), 0);
+    if (h.count <= 0) {
+      h.alive = false;
+      this.pushFloat(h.x, 2, h.z, 'CLEAR', '#aaffaa');
+    }
+    return left;
+  }
+
   private updateProjectiles(dt: number) {
     for (const p of this.projectiles) {
       if (!p.alive) continue;
+      p.prevX = p.x;
+      p.prevZ = p.z;
       p.x += p.vx * dt;
       p.z += p.vz * dt;
-      if (p.z > this.squad.z + 45 || Math.abs(p.x) > LANE_WIDTH) {
+      if (p.z > this.squad.z + 50 || Math.abs(p.x) > LANE_WIDTH + 1) {
         p.alive = false;
         continue;
       }
+
+      // Gate hits: swept plane test → exact panel by x
       for (const e of this.entities) {
         if (!p.alive) break;
         if (e.kind === 'gate' && !e.triggered) {
-          if (Math.abs(p.z - e.z) < 1.0) {
-            const leftHit = p.x < 0;
-            const side = leftHit ? e.left : e.right;
+          const hit = resolveBulletGateHit(
+            { prevX: p.prevX, prevZ: p.prevZ, x: p.x, z: p.z },
+            e.z,
+            LANE_WIDTH,
+          );
+          if (hit) {
+            const side = hit.side === 'left' ? e.left : e.right;
             if (side.shootable) {
               this.bumpGateSide(side);
-              side.pulse = 1;
-              p.alive = false;
               this.events.push({
                 type: 'gate_shot',
-                payload: { gateId: e.id, side: leftHit ? 'left' : 'right' },
+                payload: { gateId: e.id, side: hit.side, value: side.value, x: hit.x },
               });
             }
+            p.alive = false;
+            break;
           }
         } else if (e.kind === 'weapon' && e.alive) {
-          if (Math.abs(p.z - e.z) < 1.2 && Math.abs(p.x - e.x) < 1.4) {
-            e.hp -= p.damage * 0.15;
+          if (Math.abs(p.z - e.z) < 1.1 && Math.abs(p.x - e.x) < 1.3) {
+            e.hp -= p.damage * 0.2;
             p.alive = false;
             if (e.hp <= 0) this.breakWeapon(e);
           }
         } else if (e.kind === 'horde' && e.alive) {
-          if (Math.abs(p.z - e.z) < 1.4 && Math.abs(p.x - e.x) < 1.8 + Math.sqrt(e.count) * 0.08) {
-            p.alive = false;
+          for (const z of e.zombies) {
+            if (!z.alive) continue;
+            if (Math.abs(p.z - z.z) < 0.9 && Math.abs(p.x - z.x) < z.radius + 0.25) {
+              z.hp -= p.damage;
+              p.alive = false;
+              if (z.hp <= 0) {
+                z.alive = false;
+                this.events.push({ type: 'horde_kill', payload: { id: e.id, x: z.x, z: z.z } });
+              }
+              break;
+            }
           }
+          e.count = e.zombies.filter((z) => z.alive).length;
+          e.totalHp = e.zombies.reduce((s, z) => s + (z.alive ? z.hp : 0), 0);
+          if (e.count <= 0) e.alive = false;
         } else if (e.kind === 'boss' && e.alive) {
           if (Math.abs(p.z - e.z) < e.size && Math.abs(p.x - e.x) < e.size) {
             p.alive = false;
@@ -558,7 +655,8 @@ export class Simulation {
       if (e.kind !== 'gate' || e.triggered) continue;
       if (z0 < e.z && z1 >= e.z) {
         e.triggered = true;
-        const side = this.squad.x < 0 ? e.left : e.right;
+        // Camera looks +Z: screen-left = world +X → logical "left" gate
+        const side = this.squad.x >= 0 ? e.left : e.right;
         const before = this.squad.unitCount;
         this.squad.applyGate(side.op, side.value);
         const delta = this.squad.unitCount - before;
@@ -571,11 +669,7 @@ export class Simulation {
         );
         this.events.push({
           type: 'gate',
-          payload: {
-            label: formatGate(side),
-            side: this.squad.x < 0 ? 'left' : 'right',
-            delta,
-          },
+          payload: { side: this.squad.x >= 0 ? 'left' : 'right', delta },
         });
       }
     }
@@ -586,9 +680,7 @@ export class Simulation {
       if (e.kind !== 'hazard' || e.hit) continue;
       const dz = Math.abs(e.z - this.squad.z);
       const dx = Math.abs(e.x - this.squad.x);
-      const hitZ = dz < e.depth * 0.55 + 0.6;
-      const hitX = dx < e.width * 0.5 + this.squad.radius * 0.65;
-      if (hitZ && hitX) {
+      if (dz < e.depth * 0.55 + 0.6 && dx < e.width * 0.5 + this.squad.radius * 0.65) {
         e.hit = true;
         const kills = footprintKills(
           this.squad.unitCount,
@@ -599,37 +691,33 @@ export class Simulation {
         this.squad.killUnits(kills);
         this.pushFloat(this.squad.x, 2.2, this.squad.z, `-${kills}`, '#ff4466');
         this.events.push({ type: 'hazard_hit', payload: { subtype: e.subtype, kills } });
-        this.events.push({ type: 'unit_loss', payload: { n: kills, reason: e.subtype } });
       }
     }
   }
 
-  private resolveHordeContact() {
+  /** Each zombie that reaches the formation kills one soldier. */
+  private resolveZombieContact() {
     for (const e of this.entities) {
       if (e.kind !== 'horde' || !e.alive) continue;
-      const dz = e.z - this.squad.z;
-      if (dz < 1.2 && dz > -0.8 && Math.abs(e.x - this.squad.x) < 2.2 + this.squad.radius) {
-        const result = meleeExchange(
-          this.squad.unitCount,
-          this.squad.weapon.meleeMul,
-          e.count,
-          e.hpPerZombie,
-        );
-        const lost = this.squad.unitCount - result.playerLeft;
-        this.squad.unitCount = result.playerLeft;
-        e.count = result.hordeLeft;
-        e.totalHp = e.count * e.hpPerZombie;
-        if (e.count <= 0) {
-          e.alive = false;
-          this.pushFloat(e.x, 2, e.z, 'MELEE WIN', '#aaffcc');
-        } else {
-          this.pushFloat(this.squad.x, 2.2, this.squad.z, `-${lost}`, '#ff6688');
+      let killed = 0;
+      for (const z of e.zombies) {
+        if (!z.alive) continue;
+        const dz = z.z - this.squad.z;
+        const dx = Math.abs(z.x - this.squad.x);
+        if (dz < 0.85 && dz > -0.6 && dx < this.squad.radius + z.radius + 0.35) {
+          z.alive = false;
+          killed++;
+          this.squad.killUnits(1);
         }
-        this.events.push({
-          type: 'horde_melee',
-          payload: { lost, hordeLeft: e.count },
-        });
       }
+      if (killed > 0) {
+        this.pushFloat(this.squad.x, 2.2, this.squad.z, `-${killed}`, '#ff6688');
+        this.events.push({ type: 'horde_melee', payload: { lost: killed } });
+        this.events.push({ type: 'unit_loss', payload: { n: killed, reason: 'zombie' } });
+      }
+      e.count = e.zombies.filter((z) => z.alive).length;
+      e.totalHp = e.zombies.reduce((s, z) => s + (z.alive ? z.hp : 0), 0);
+      e.alive = e.count > 0;
     }
   }
 
@@ -648,8 +736,7 @@ export class Simulation {
           e.size * 0.5,
           false,
         );
-        const cap = Math.max(2, Math.floor(this.squad.unitCount * 0.18));
-        const n = Math.min(kills, cap);
+        const n = Math.min(kills, Math.max(2, Math.floor(this.squad.unitCount * 0.18)));
         this.squad.killUnits(n);
         e.contactCd = 0.75;
         this.pushFloat(this.squad.x, 2.4, this.squad.z, `-${n}`, '#ff5577');
@@ -677,7 +764,7 @@ export class Simulation {
   }
 
   private pushFloat(x: number, y: number, z: number, text: string, color: string) {
-    this.floats.push({ id: uid(), x, y, z, text, color, life: 0.9 });
+    this.floats.push({ id: uid(), x, y, z, text, color, life: 0.85 });
   }
 
   private updateFloats(dt: number) {
@@ -707,23 +794,7 @@ export class Simulation {
       floats: this.floats,
       dps: armyDps(this.squad.unitCount, this.squad.weaponId),
       events: this.events,
+      time: this.time,
     };
-  }
-}
-
-function formatGate(side: { op: string; value: number }): string {
-  const v =
-    side.op === 'multiply' ? (Math.round(side.value * 10) / 10).toString() : String(Math.round(side.value));
-  switch (side.op) {
-    case 'add':
-      return `+${v}`;
-    case 'multiply':
-      return `×${v}`;
-    case 'subtract':
-      return `−${v}`;
-    case 'divide':
-      return `÷${v}`;
-    default:
-      return v;
   }
 }

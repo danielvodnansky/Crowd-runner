@@ -1,7 +1,19 @@
 import * as THREE from 'three';
 import { LANE_WIDTH, MAX_VISIBLE_UNITS } from './config';
+import { formationSlot, visibleCount } from './Formation';
 import { hitsRemaining } from './Weapons';
 import type { SimSnapshot, RuntimeEntity, RuntimeGateSide } from './Simulation';
+
+const MAX_ZOMBIES = 180;
+const MAX_BULLETS = 200;
+
+type PartMeshes = {
+  body: THREE.InstancedMesh;
+  head: THREE.InstancedMesh;
+  gun: THREE.InstancedMesh;
+  legL: THREE.InstancedMesh;
+  legR: THREE.InstancedMesh;
+};
 
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -10,11 +22,11 @@ export class Renderer {
   private root: HTMLElement;
 
   private trackMat!: THREE.MeshStandardMaterial;
-  private track!: THREE.Mesh;
-  private rails: THREE.Mesh[] = [];
+  private sun!: THREE.DirectionalLight;
 
-  private squadMesh!: THREE.InstancedMesh;
-  private squadDummy = new THREE.Object3D();
+  private soldier!: PartMeshes;
+  private zombie!: PartMeshes;
+  private dummy = new THREE.Object3D();
   private squadLabel!: HTMLDivElement;
 
   private entityGroup = new THREE.Group();
@@ -22,34 +34,45 @@ export class Renderer {
   private labelEls = new Map<number, HTMLDivElement>();
 
   private projectileMesh!: THREE.InstancedMesh;
-  private projDummy = new THREE.Object3D();
-
-  private particles: { mesh: THREE.Mesh; life: number; vy: number }[] = [];
+  private muzzleMesh!: THREE.InstancedMesh;
+  private particles: { mesh: THREE.Mesh; life: number; vy: number; vx: number; vz: number }[] = [];
   private overlay!: HTMLDivElement;
   private themeSky = 0x87b8e8;
+  private animT = 0;
 
   constructor(root: HTMLElement) {
     this.root = root;
-    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+    this.renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: 'high-performance' });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.setSize(root.clientWidth, root.clientHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     root.appendChild(this.renderer.domElement);
 
-    this.camera = new THREE.PerspectiveCamera(55, root.clientWidth / root.clientHeight, 0.1, 200);
-    this.camera.position.set(0, 9.5, -8);
+    this.camera = new THREE.PerspectiveCamera(52, root.clientWidth / root.clientHeight, 0.1, 220);
+    this.camera.position.set(0, 10, -9);
 
-    this.scene.fog = new THREE.Fog(this.themeSky, 28, 90);
+    this.scene.fog = new THREE.Fog(this.themeSky, 32, 95);
     this.scene.background = new THREE.Color(this.themeSky);
 
-    const hemi = new THREE.HemisphereLight(0xffffff, 0x445566, 1.05);
+    const hemi = new THREE.HemisphereLight(0xe8f0ff, 0x3a3028, 0.85);
     this.scene.add(hemi);
-    const sun = new THREE.DirectionalLight(0xfff2d0, 0.85);
-    sun.position.set(5, 12, -6);
-    this.scene.add(sun);
+    this.sun = new THREE.DirectionalLight(0xfff0d0, 1.05);
+    this.sun.position.set(6, 16, -4);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(1024, 1024);
+    this.sun.shadow.camera.near = 1;
+    this.sun.shadow.camera.far = 80;
+    this.sun.shadow.camera.left = -18;
+    this.sun.shadow.camera.right = 18;
+    this.sun.shadow.camera.top = 18;
+    this.sun.shadow.camera.bottom = -18;
+    this.scene.add(this.sun);
 
-    this.buildTrack();
-    this.buildSquad();
+    this.buildEnvironment();
+    this.soldier = this.buildCharacterSet(0x2f6dff, 0xf2c8a0, 0x1a3a8a, true);
+    this.zombie = this.buildCharacterSet(0xb83a3a, 0xc45a4a, 0x5a1818, false);
     this.buildProjectiles();
     this.scene.add(this.entityGroup);
 
@@ -78,52 +101,115 @@ export class Renderer {
     this.renderer.setSize(w, h);
   };
 
-  private buildTrack() {
-    this.trackMat = new THREE.MeshStandardMaterial({ color: 0x6b8f4e, roughness: 0.9, metalness: 0.05 });
-    this.track = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH, 0.4, 400), this.trackMat);
-    this.track.position.set(0, -0.2, 100);
-    this.scene.add(this.track);
+  private buildEnvironment() {
+    // Bridge deck with plank stripes
+    this.trackMat = new THREE.MeshStandardMaterial({
+      color: 0x6b8f4e,
+      roughness: 0.92,
+      metalness: 0.04,
+    });
+    const track = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH, 0.35, 500), this.trackMat);
+    track.position.set(0, -0.18, 120);
+    track.receiveShadow = true;
+    this.scene.add(track);
 
-    const railMat = new THREE.MeshStandardMaterial({ color: 0x8b7355, roughness: 0.85 });
-    for (const side of [-1, 1]) {
-      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.7, 400), railMat);
-      rail.position.set(side * (LANE_WIDTH / 2 + 0.1), 0.15, 100);
-      this.scene.add(rail);
-      this.rails.push(rail);
+    const plankMat = new THREE.MeshStandardMaterial({ color: 0x5a7a42, roughness: 0.95 });
+    for (let i = 0; i < 60; i++) {
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH - 0.4, 0.04, 0.55), plankMat);
+      plank.position.set(0, 0.02, i * 8);
+      plank.receiveShadow = true;
+      this.scene.add(plank);
     }
 
-    // finish arch placeholder
-    const archMat = new THREE.MeshStandardMaterial({ color: 0xffd24a, emissive: 0xaa8800, emissiveIntensity: 0.35 });
-    const arch = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH + 1, 0.4, 0.4), archMat);
+    // Side walls / rails
+    const wallMat = new THREE.MeshStandardMaterial({ color: 0x8a7a65, roughness: 0.85, metalness: 0.1 });
+    const railMat = new THREE.MeshStandardMaterial({ color: 0xc4b89a, metalness: 0.35, roughness: 0.45 });
+    for (const side of [-1, 1]) {
+      const wall = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.4, 500), wallMat);
+      wall.position.set(side * (LANE_WIDTH / 2 + 0.35), 0.5, 120);
+      wall.castShadow = true;
+      wall.receiveShadow = true;
+      this.scene.add(wall);
+      const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 500), railMat);
+      rail.position.set(side * (LANE_WIDTH / 2 + 0.12), 1.15, 120);
+      this.scene.add(rail);
+    }
+
+    // Finish arch
+    const archMat = new THREE.MeshStandardMaterial({
+      color: 0xffd24a,
+      emissive: 0xaa7700,
+      emissiveIntensity: 0.45,
+      metalness: 0.4,
+      roughness: 0.35,
+    });
+    const arch = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH + 1.4, 0.35, 0.45), archMat);
     arch.name = 'finishArch';
-    arch.position.set(0, 2.4, 0);
+    arch.position.set(0, 2.6, 0);
     this.scene.add(arch);
-    const postL = new THREE.Mesh(new THREE.BoxGeometry(0.35, 2.6, 0.35), archMat);
-    postL.position.set(-(LANE_WIDTH / 2), 1.1, 0);
-    postL.name = 'finishPostL';
-    this.scene.add(postL);
-    const postR = postL.clone();
-    postR.position.x = LANE_WIDTH / 2;
-    postR.name = 'finishPostR';
-    this.scene.add(postR);
+    for (const [name, x] of [
+      ['finishPostL', -LANE_WIDTH / 2],
+      ['finishPostR', LANE_WIDTH / 2],
+    ] as const) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.4, 2.8, 0.4), archMat);
+      post.name = name;
+      post.position.set(x, 1.2, 0);
+      this.scene.add(post);
+    }
   }
 
-  private buildSquad() {
-    const geo = new THREE.CapsuleGeometry(0.18, 0.35, 4, 8);
-    const mat = new THREE.MeshStandardMaterial({ color: 0x3d7dff, roughness: 0.45, metalness: 0.15 });
-    this.squadMesh = new THREE.InstancedMesh(geo, mat, MAX_VISIBLE_UNITS);
-    this.squadMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.squadMesh.frustumCulled = false;
-    this.scene.add(this.squadMesh);
+  private buildCharacterSet(
+    bodyColor: number,
+    skinColor: number,
+    accent: number,
+    withGun: boolean,
+  ): PartMeshes {
+    const mk = (geo: THREE.BufferGeometry, color: number, n: number, metal = 0.1) => {
+      const mat = new THREE.MeshStandardMaterial({
+        color,
+        roughness: 0.55,
+        metalness: metal,
+      });
+      const mesh = new THREE.InstancedMesh(geo, mat, n);
+      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      mesh.frustumCulled = false;
+      mesh.castShadow = true;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    const n = withGun ? MAX_VISIBLE_UNITS : MAX_ZOMBIES;
+    return {
+      body: mk(new THREE.CapsuleGeometry(0.16, 0.28, 3, 6), bodyColor, n),
+      head: mk(new THREE.SphereGeometry(0.13, 6, 6), skinColor, n),
+      gun: mk(
+        new THREE.BoxGeometry(withGun ? 0.08 : 0.05, 0.08, withGun ? 0.42 : 0.2),
+        withGun ? 0x333340 : accent,
+        n,
+        0.4,
+      ),
+      legL: mk(new THREE.CapsuleGeometry(0.06, 0.18, 2, 4), accent, n),
+      legR: mk(new THREE.CapsuleGeometry(0.06, 0.18, 2, 4), accent, n),
+    };
   }
 
   private buildProjectiles() {
-    const geo = new THREE.SphereGeometry(0.12, 6, 6);
-    const mat = new THREE.MeshBasicMaterial({ color: 0xffd24a });
-    this.projectileMesh = new THREE.InstancedMesh(geo, mat, 120);
+    this.projectileMesh = new THREE.InstancedMesh(
+      new THREE.CapsuleGeometry(0.05, 0.35, 2, 4),
+      new THREE.MeshBasicMaterial({ color: 0xffe066 }),
+      MAX_BULLETS,
+    );
     this.projectileMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     this.projectileMesh.frustumCulled = false;
     this.scene.add(this.projectileMesh);
+
+    this.muzzleMesh = new THREE.InstancedMesh(
+      new THREE.SphereGeometry(0.12, 5, 5),
+      new THREE.MeshBasicMaterial({ color: 0xffaa44 }),
+      MAX_VISIBLE_UNITS,
+    );
+    this.muzzleMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.muzzleMesh.frustumCulled = false;
+    this.scene.add(this.muzzleMesh);
   }
 
   setTheme(sky: number, ground: number) {
@@ -141,17 +227,22 @@ export class Renderer {
   }
 
   render(snap: SimSnapshot, dt: number) {
+    this.animT = snap.time;
     this.setTheme(snap.level.theme.sky, snap.level.theme.ground);
     this.syncLevelLength(snap.level.length);
 
-    // camera follow
-    const target = new THREE.Vector3(snap.squad.x * 0.15, 9.5, snap.squad.z - 10);
+    const target = new THREE.Vector3(snap.squad.x * 0.12, 10.2, snap.squad.z - 11);
     this.camera.position.lerp(target, 1 - Math.pow(0.001, dt));
-    this.camera.lookAt(snap.squad.x * 0.2, 1.2, snap.squad.z + 12);
+    this.camera.lookAt(snap.squad.x * 0.18, 1.3, snap.squad.z + 14);
+    this.sun.position.set(snap.squad.x + 6, 16, snap.squad.z - 4);
+    this.sun.target.position.set(snap.squad.x, 0, snap.squad.z + 8);
+    this.sun.target.updateMatrixWorld();
 
-    this.drawSquad(snap);
+    this.drawSoldiers(snap);
+    this.drawAllZombies(snap);
     this.drawEntities(snap);
     this.drawProjectiles(snap);
+    this.drawMuzzles(snap);
     this.updateParticles(dt);
     this.handleEvents(snap);
     this.drawLabels(snap);
@@ -159,27 +250,100 @@ export class Renderer {
     this.renderer.render(this.scene, this.camera);
   }
 
-  private drawSquad(snap: SimSnapshot) {
-    const n = Math.min(MAX_VISIBLE_UNITS, snap.squad.unitCount);
+  private setPart(
+    mesh: THREE.InstancedMesh,
+    i: number,
+    x: number,
+    y: number,
+    z: number,
+    rx: number,
+    ry: number,
+    rz: number,
+    sx = 1,
+    sy = 1,
+    sz = 1,
+  ) {
+    this.dummy.position.set(x, y, z);
+    this.dummy.rotation.set(rx, ry, rz);
+    this.dummy.scale.set(sx, sy, sz);
+    this.dummy.updateMatrix();
+    mesh.setMatrixAt(i, this.dummy.matrix);
+  }
+
+  private hidePart(mesh: THREE.InstancedMesh, i: number) {
+    this.setPart(mesh, i, 0, -20, 0, 0, 0, 0, 0, 0, 0);
+  }
+
+  private drawSoldiers(snap: SimSnapshot) {
+    const n = visibleCount(snap.squad.unitCount);
     const r = snap.squad.radius;
+    const run = snap.phase === 'playing' && !snap.squad.blocked;
     for (let i = 0; i < MAX_VISIBLE_UNITS; i++) {
       if (i >= n) {
-        this.squadDummy.position.set(0, -10, 0);
-        this.squadDummy.scale.set(0, 0, 0);
-      } else {
-        const a = (i / Math.max(1, n)) * Math.PI * 2;
-        const rad = r * Math.sqrt((i + 0.5) / Math.max(1, n));
-        const x = snap.squad.x + Math.cos(a) * rad;
-        const z = snap.squad.z + Math.sin(a) * rad * 0.55;
-        this.squadDummy.position.set(x, 0.55, z);
-        this.squadDummy.scale.set(1, 1, 1);
-        this.squadDummy.rotation.set(0, a, 0);
+        this.hidePart(this.soldier.body, i);
+        this.hidePart(this.soldier.head, i);
+        this.hidePart(this.soldier.gun, i);
+        this.hidePart(this.soldier.legL, i);
+        this.hidePart(this.soldier.legR, i);
+        continue;
       }
-      this.squadDummy.updateMatrix();
-      this.squadMesh.setMatrixAt(i, this.squadDummy.matrix);
+      const slot = formationSlot(i, n, snap.squad.x, snap.squad.z, r);
+      const phase = slot.phase * Math.PI * 2;
+      const swing = run ? Math.sin(this.animT * 10 + phase) * 0.55 : Math.sin(this.animT * 2 + phase) * 0.08;
+      const bob = run ? Math.abs(Math.sin(this.animT * 10 + phase)) * 0.06 : 0;
+      const shade = 1;
+      void shade;
+      const x = slot.x;
+      const z = slot.z;
+      const y = 0.42 + bob;
+      this.setPart(this.soldier.body, i, x, y, z, 0.08, 0, 0);
+      this.setPart(this.soldier.head, i, x, y + 0.38, z, 0, 0, 0);
+      // helmet hint: slightly larger head scale tint via scale
+      this.setPart(this.soldier.gun, i, x + 0.18, y + 0.12, z + 0.28, 0.1, 0, swing * 0.15);
+      this.setPart(this.soldier.legL, i, x - 0.07, 0.18, z, swing, 0, 0);
+      this.setPart(this.soldier.legR, i, x + 0.07, 0.18, z, -swing, 0, 0);
     }
-    this.squadMesh.instanceMatrix.needsUpdate = true;
-    this.squadMesh.count = n;
+    for (const m of Object.values(this.soldier)) {
+      m.count = n;
+      m.instanceMatrix.needsUpdate = true;
+    }
+  }
+
+  private drawAllZombies(snap: SimSnapshot) {
+    const list: { x: number; z: number; phase: number; type: string; radius: number }[] = [];
+    for (const e of snap.entities) {
+      if (e.kind !== 'horde' || !e.alive) continue;
+      for (const z of e.zombies) {
+        if (!z.alive) continue;
+        if (list.length >= MAX_ZOMBIES) break;
+        list.push({ x: z.x, z: z.z, phase: z.phase, type: z.type, radius: z.radius });
+      }
+    }
+    for (let i = 0; i < MAX_ZOMBIES; i++) {
+      if (i >= list.length) {
+        this.hidePart(this.zombie.body, i);
+        this.hidePart(this.zombie.head, i);
+        this.hidePart(this.zombie.gun, i);
+        this.hidePart(this.zombie.legL, i);
+        this.hidePart(this.zombie.legR, i);
+        continue;
+      }
+      const z = list[i];
+      const scale = z.type === 'tank' ? 1.35 : z.type === 'runner' ? 0.85 : 1;
+      const speed = z.type === 'runner' ? 14 : 7;
+      const swing = Math.sin(this.animT * speed + z.phase * 6) * 0.7;
+      const bob = Math.abs(Math.sin(this.animT * speed + z.phase * 6)) * 0.05;
+      const y = 0.4 * scale + bob;
+      this.setPart(this.zombie.body, i, z.x, y, z.z, 0.15, Math.PI, 0, scale, scale, scale);
+      this.setPart(this.zombie.head, i, z.x, y + 0.36 * scale, z.z, 0.2, Math.PI, 0, scale, scale, scale);
+      this.setPart(this.zombie.gun, i, z.x + 0.15 * scale, y + 0.05, z.z - 0.15, 0.4, 0, 0, scale, scale, scale); // arms out
+      this.setPart(this.zombie.legL, i, z.x - 0.08 * scale, 0.16 * scale, z.z, swing, 0, 0, scale, scale, scale);
+      this.setPart(this.zombie.legR, i, z.x + 0.08 * scale, 0.16 * scale, z.z, -swing, 0, 0, scale, scale, scale);
+    }
+    for (const m of Object.values(this.zombie)) {
+      m.count = list.length;
+      m.instanceMatrix.needsUpdate = true;
+    }
   }
 
   private drawEntities(snap: SimSnapshot) {
@@ -195,7 +359,6 @@ export class Renderer {
         }
       }
     }
-
     for (const e of snap.entities) {
       let obj = this.entityVisuals.get(e.id);
       if (!obj) {
@@ -214,21 +377,34 @@ export class Renderer {
   private createEntityVisual(e: RuntimeEntity): THREE.Object3D {
     const g = new THREE.Group();
     if (e.kind === 'gate') {
-      const left = makeGatePanel(0x3d8bff, -LANE_WIDTH / 4);
-      const right = makeGatePanel(0x3dcc7a, LANE_WIDTH / 4);
-      g.add(left, right);
+      // Screen-left = world +X (camera looks along +Z). children[0]=left, [1]=right
+      g.add(makeGatePanel(0x3d8bff, LANE_WIDTH / 4 + 0.08));
+      g.add(makeGatePanel(0x3dcc7a, -LANE_WIDTH / 4 - 0.08));
     } else if (e.kind === 'weapon') {
       const crate = new THREE.Mesh(
-        new THREE.BoxGeometry(1.2, 1.0, 1.2),
-        new THREE.MeshStandardMaterial({ color: 0xffd24a, metalness: 0.4, roughness: 0.4, emissive: 0x664400, emissiveIntensity: 0.25 }),
+        new THREE.BoxGeometry(1.15, 0.95, 1.15),
+        new THREE.MeshStandardMaterial({
+          color: 0xffd24a,
+          metalness: 0.55,
+          roughness: 0.3,
+          emissive: 0x665500,
+          emissiveIntensity: 0.35,
+        }),
       );
-      crate.position.y = 0.6;
+      crate.position.y = 0.65;
+      crate.castShadow = true;
       const pedestal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.45, 0.55, 0.35, 10),
-        new THREE.MeshStandardMaterial({ color: 0x555555 }),
+        new THREE.CylinderGeometry(0.5, 0.6, 0.4, 12),
+        new THREE.MeshStandardMaterial({ color: 0x555560, metalness: 0.3, roughness: 0.5 }),
       );
-      pedestal.position.y = 0.15;
-      g.add(pedestal, crate);
+      pedestal.position.y = 0.18;
+      const glow = new THREE.Mesh(
+        new THREE.TorusGeometry(0.7, 0.05, 6, 20),
+        new THREE.MeshBasicMaterial({ color: 0xffee88 }),
+      );
+      glow.rotation.x = Math.PI / 2;
+      glow.position.y = 0.4;
+      g.add(pedestal, crate, glow);
       g.userData.spin = crate;
     } else if (e.kind === 'hazard') {
       const color =
@@ -237,28 +413,44 @@ export class Renderer {
           : e.subtype === 'laser'
             ? 0xff2266
             : e.subtype === 'pit'
-              ? 0x222222
+              ? 0x1a1a1a
               : 0x888899;
       const mesh = new THREE.Mesh(
-        new THREE.BoxGeometry(e.width, e.subtype === 'pit' ? 0.15 : 1.1, e.depth),
-        new THREE.MeshStandardMaterial({ color, metalness: 0.3, roughness: 0.5 }),
+        new THREE.BoxGeometry(e.width, e.subtype === 'pit' ? 0.12 : 1.15, e.depth),
+        new THREE.MeshStandardMaterial({
+          color,
+          metalness: 0.4,
+          roughness: 0.4,
+          emissive: e.subtype === 'laser' ? 0xaa0022 : 0x000000,
+          emissiveIntensity: e.subtype === 'laser' ? 0.6 : 0,
+        }),
       );
-      mesh.position.y = e.subtype === 'pit' ? 0.05 : 0.55;
+      mesh.position.y = e.subtype === 'pit' ? 0.04 : 0.55;
+      mesh.castShadow = true;
       g.add(mesh);
       g.userData.spin = e.subtype === 'saw' || e.subtype === 'spikes' ? mesh : null;
     } else if (e.kind === 'horde') {
-      const mat = new THREE.MeshStandardMaterial({ color: 0xd64545, roughness: 0.55 });
-      const cluster = new THREE.InstancedMesh(new THREE.CapsuleGeometry(0.16, 0.3, 3, 6), mat, 40);
-      cluster.frustumCulled = false;
-      g.add(cluster);
-      g.userData.cluster = cluster;
+      // individuals drawn via zombie instancing
+      g.visible = false;
     } else if (e.kind === 'boss') {
       const body = new THREE.Mesh(
-        new THREE.CapsuleGeometry(e.size * 0.35, e.size * 0.7, 6, 10),
-        new THREE.MeshStandardMaterial({ color: 0x8b1e2d, metalness: 0.2, roughness: 0.45, emissive: 0x330000, emissiveIntensity: 0.2 }),
+        new THREE.CapsuleGeometry(e.size * 0.32, e.size * 0.65, 6, 10),
+        new THREE.MeshStandardMaterial({
+          color: 0x8b1e2d,
+          metalness: 0.25,
+          roughness: 0.4,
+          emissive: 0x330000,
+          emissiveIntensity: 0.25,
+        }),
       );
       body.position.y = e.size * 0.55;
-      g.add(body);
+      body.castShadow = true;
+      const helm = new THREE.Mesh(
+        new THREE.SphereGeometry(e.size * 0.28, 8, 8),
+        new THREE.MeshStandardMaterial({ color: 0x222228, metalness: 0.6, roughness: 0.3 }),
+      );
+      helm.position.y = e.size * 1.05;
+      g.add(body, helm);
       g.userData.body = body;
     }
     return g;
@@ -270,66 +462,57 @@ export class Renderer {
       obj.visible = !e.triggered;
       const left = obj.children[0];
       const right = obj.children[1];
-      if (left) left.scale.setScalar(1 + e.left.pulse * 0.18);
-      if (right) right.scale.setScalar(1 + e.right.pulse * 0.18);
+      if (left) left.scale.setScalar(1 + e.left.pulse * 0.2);
+      if (right) right.scale.setScalar(1 + e.right.pulse * 0.2);
     } else if (e.kind === 'weapon') {
       obj.position.set(e.x, 0, e.z);
       obj.visible = e.alive;
-      if (obj.userData.spin) obj.userData.spin.rotation.y += 0.03;
+      if (obj.userData.spin) obj.userData.spin.rotation.y += 0.04;
     } else if (e.kind === 'hazard') {
       obj.position.set(e.x, 0, e.z);
-      obj.visible = true;
-      if (obj.userData.spin) obj.userData.spin.rotation.y += 0.08;
-      // flash if hit
+      if (obj.userData.spin) obj.userData.spin.rotation.y += 0.1;
       if (e.hit) obj.scale.setScalar(0.85);
     } else if (e.kind === 'horde') {
-      obj.position.set(e.x, 0, e.z);
-      obj.visible = e.alive;
-      const cluster = obj.userData.cluster as THREE.InstancedMesh;
-      const n = Math.min(40, e.count);
-      const dummy = new THREE.Object3D();
-      for (let i = 0; i < 40; i++) {
-        if (i >= n) {
-          dummy.scale.set(0, 0, 0);
-          dummy.position.set(0, -5, 0);
-        } else {
-          const a = (i / Math.max(1, n)) * Math.PI * 2;
-          const rad = 0.3 + Math.sqrt(i + 1) * 0.18;
-          dummy.position.set(Math.cos(a) * rad, 0.45, Math.sin(a) * rad * 0.5);
-          dummy.scale.set(1, 1, 1);
-        }
-        dummy.updateMatrix();
-        cluster.setMatrixAt(i, dummy.matrix);
-      }
-      cluster.count = n;
-      cluster.instanceMatrix.needsUpdate = true;
+      obj.visible = false;
     } else if (e.kind === 'boss') {
       obj.position.set(e.x, 0, e.z);
       obj.visible = e.alive;
       if (obj.userData.body && snap.events.some((ev) => ev.type === 'boss_hit')) {
-        (obj.userData.body.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.8;
+        (obj.userData.body.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.9;
       } else if (obj.userData.body) {
-        (obj.userData.body.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.2;
+        (obj.userData.body.material as THREE.MeshStandardMaterial).emissiveIntensity = 0.25;
       }
     }
   }
 
   private drawProjectiles(snap: SimSnapshot) {
     const list = snap.projectiles;
-    for (let i = 0; i < 120; i++) {
+    for (let i = 0; i < MAX_BULLETS; i++) {
       if (i >= list.length) {
-        this.projDummy.scale.set(0, 0, 0);
-        this.projDummy.position.set(0, -10, 0);
-      } else {
-        const p = list[i];
-        this.projDummy.position.set(p.x, 1.1, p.z);
-        this.projDummy.scale.setScalar(p.scale);
+        this.hidePart(this.projectileMesh, i);
+        continue;
       }
-      this.projDummy.updateMatrix();
-      this.projectileMesh.setMatrixAt(i, this.projDummy.matrix);
+      const p = list[i];
+      this.setPart(this.projectileMesh, i, p.x, 1.15, p.z, Math.PI / 2, 0, 0, p.scale, p.scale, p.scale);
     }
-    this.projectileMesh.count = Math.min(120, list.length);
+    this.projectileMesh.count = Math.min(MAX_BULLETS, list.length);
     this.projectileMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private drawMuzzles(snap: SimSnapshot) {
+    const flashes = snap.events.filter((e) => e.type === 'muzzle').slice(-MAX_VISIBLE_UNITS);
+    for (let i = 0; i < MAX_VISIBLE_UNITS; i++) {
+      if (i >= flashes.length) {
+        this.hidePart(this.muzzleMesh, i);
+        continue;
+      }
+      const x = Number(flashes[i].payload?.x ?? 0);
+      const z = Number(flashes[i].payload?.z ?? 0);
+      const s = 0.8 + Math.random() * 0.6;
+      this.setPart(this.muzzleMesh, i, x + 0.2, 1.2, z + 0.35, 0, 0, 0, s, s, s);
+    }
+    this.muzzleMesh.count = flashes.length;
+    this.muzzleMesh.instanceMatrix.needsUpdate = true;
   }
 
   private handleEvents(snap: SimSnapshot) {
@@ -339,20 +522,30 @@ export class Renderer {
         const z = Number(ev.payload?.z ?? snap.squad.z + 4);
         this.burst(x, 1.2, z, ev.type === 'boss_dead' ? 0xffd24a : 0xff6644);
       }
+      if (ev.type === 'gate_shot') {
+        // Screen-left = world +X
+        const side = ev.payload?.side === 'left' ? 2 : -2;
+        const z = snap.entities.find((e) => e.kind === 'gate' && e.id === ev.payload?.gateId)?.z ?? snap.squad.z + 10;
+        this.burst(side, 1.8, z as number, 0xfff0a0, 4);
+      }
     }
   }
 
-  private burst(x: number, y: number, z: number, color: number) {
-    for (let i = 0; i < 10; i++) {
+  private burst(x: number, y: number, z: number, color: number, n = 10) {
+    for (let i = 0; i < n; i++) {
       const m = new THREE.Mesh(
-        new THREE.SphereGeometry(0.12, 4, 4),
+        new THREE.SphereGeometry(0.1, 4, 4),
         new THREE.MeshBasicMaterial({ color }),
       );
       m.position.set(x, y, z);
-      m.userData.vx = (Math.random() - 0.5) * 4;
-      m.userData.vz = (Math.random() - 0.5) * 4;
       this.scene.add(m);
-      this.particles.push({ mesh: m, life: 0.45 + Math.random() * 0.25, vy: 2 + Math.random() * 2 });
+      this.particles.push({
+        mesh: m,
+        life: 0.4 + Math.random() * 0.25,
+        vy: 2 + Math.random() * 2,
+        vx: (Math.random() - 0.5) * 4,
+        vz: (Math.random() - 0.5) * 4,
+      });
     }
   }
 
@@ -360,9 +553,9 @@ export class Renderer {
     for (const p of this.particles) {
       p.life -= dt;
       p.mesh.position.y += p.vy * dt;
-      p.mesh.position.x += (p.mesh.userData.vx as number) * dt;
-      p.mesh.position.z += (p.mesh.userData.vz as number) * dt;
-      p.vy -= 6 * dt;
+      p.mesh.position.x += p.vx * dt;
+      p.mesh.position.z += p.vz * dt;
+      p.vy -= 7 * dt;
     }
     this.particles = this.particles.filter((p) => {
       if (p.life > 0) return true;
@@ -372,8 +565,7 @@ export class Renderer {
   }
 
   private drawLabels(snap: SimSnapshot) {
-    // squad count
-    this.placeLabel(this.squadLabel, snap.squad.x, 2.4, snap.squad.z, String(snap.squad.unitCount));
+    this.placeLabel(this.squadLabel, snap.squad.x, 2.6, snap.squad.z, String(snap.squad.unitCount));
 
     for (const e of snap.entities) {
       const lab = this.labelEls.get(e.id);
@@ -387,20 +579,20 @@ export class Renderer {
         const lp = e.left.pulse > 0.15 ? ' pulse' : '';
         const rp = e.right.pulse > 0.15 ? ' pulse' : '';
         lab.innerHTML = `<span class="gate-l${lp}">${fmtGate(e.left)}</span> <span class="gate-r${rp}">${fmtGate(e.right)}</span>`;
-        this.placeLabel(lab, 0, 2.6, e.z, '');
+        this.placeLabel(lab, 0, 2.7, e.z, '');
       } else if (e.kind === 'weapon') {
         lab.style.display = e.alive ? 'block' : 'none';
         if (e.alive) {
           const hits = hitsRemaining(e.hp, snap.squad.unitCount, snap.squad.weaponId);
           lab.innerHTML = `<div class="hits">${hits}</div><div class="hits-sub">${hitsWord(hits)}</div>`;
-          this.placeLabel(lab, e.x, 2.4, e.z, '');
+          this.placeLabel(lab, e.x, 2.5, e.z, '');
         }
       } else if (e.kind === 'horde') {
         lab.style.display = e.alive ? 'block' : 'none';
         if (e.alive) {
           const hits = hitsRemaining(e.totalHp, snap.squad.unitCount, snap.squad.weaponId);
           lab.innerHTML = `<div class="hits">${e.count}</div><div class="hits-sub">${hits} ${hitsWord(hits)}</div>`;
-          this.placeLabel(lab, e.x, 2.4, e.z, '');
+          this.placeLabel(lab, e.x, 2.5, e.z, '');
         }
       } else if (e.kind === 'boss') {
         lab.style.display = e.alive ? 'block' : 'none';
@@ -408,17 +600,14 @@ export class Renderer {
           const pct = Math.max(0, e.hp / e.maxHp);
           const hits = hitsRemaining(e.hp, snap.squad.unitCount, snap.squad.weaponId);
           lab.innerHTML = `<div class="boss-name">${e.mini ? 'MINI · ' : ''}${e.name}</div><div class="boss-bar"><i style="width:${pct * 100}%"></i></div><div class="hits">${hits} ${hitsWord(hits)}</div>`;
-          this.placeLabel(lab, e.x, e.size + 1.5, e.z, '');
+          this.placeLabel(lab, e.x, e.size + 1.6, e.z, '');
         }
       } else {
         lab.style.display = 'none';
       }
     }
 
-    // floating combat text
-    // reuse squad overlay children marked float
-    const existing = this.overlay.querySelectorAll('.float-text');
-    existing.forEach((n) => n.remove());
+    this.overlay.querySelectorAll('.float-text').forEach((n) => n.remove());
     for (const f of snap.floats) {
       const el = document.createElement('div');
       el.className = 'world-label float-text';
@@ -445,18 +634,35 @@ export class Renderer {
 }
 
 function makeGatePanel(color: number, x: number) {
-  const m = new THREE.Mesh(
-    new THREE.BoxGeometry(LANE_WIDTH / 2 - 0.15, 2.2, 0.25),
+  const g = new THREE.Group();
+  const glass = new THREE.Mesh(
+    new THREE.BoxGeometry(LANE_WIDTH / 2 - 0.35, 2.35, 0.18),
     new THREE.MeshStandardMaterial({
       color,
       transparent: true,
-      opacity: 0.55,
+      opacity: 0.42,
       emissive: color,
-      emissiveIntensity: 0.2,
+      emissiveIntensity: 0.35,
+      metalness: 0.2,
+      roughness: 0.25,
     }),
   );
-  m.position.set(x, 1.2, 0);
-  return m;
+  glass.position.set(x, 1.25, 0);
+  const frame = new THREE.Mesh(
+    new THREE.BoxGeometry(LANE_WIDTH / 2 - 0.15, 2.55, 0.08),
+    new THREE.MeshStandardMaterial({
+      color: 0xe8f0ff,
+      emissive: color,
+      emissiveIntensity: 0.55,
+      metalness: 0.5,
+      roughness: 0.3,
+    }),
+  );
+  frame.position.set(x, 1.25, -0.05);
+  frame.scale.set(1, 1, 1);
+  // hollow-ish: thin rim via slightly larger wireframe feel — use edges
+  g.add(frame, glass);
+  return g;
 }
 
 function hitsWord(n: number): string {
