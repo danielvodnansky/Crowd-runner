@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LANE_WIDTH, MAX_VISIBLE_UNITS } from './config';
-import type { SimSnapshot, RuntimeEntity } from './Simulation';
+import { hitsRemaining } from './Weapons';
+import type { SimSnapshot, RuntimeEntity, RuntimeGateSide } from './Simulation';
 
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -267,6 +268,10 @@ export class Renderer {
     if (e.kind === 'gate') {
       obj.position.set(0, 0, e.z);
       obj.visible = !e.triggered;
+      const left = obj.children[0];
+      const right = obj.children[1];
+      if (left) left.scale.setScalar(1 + e.left.pulse * 0.18);
+      if (right) right.scale.setScalar(1 + e.right.pulse * 0.18);
     } else if (e.kind === 'weapon') {
       obj.position.set(e.x, 0, e.z);
       obj.visible = e.alive;
@@ -379,19 +384,30 @@ export class Renderer {
           continue;
         }
         lab.style.display = 'block';
-        lab.innerHTML = `<span class="gate-l">${fmtGate(e.left)}</span> <span class="gate-r">${fmtGate(e.right)}</span>`;
+        const lp = e.left.pulse > 0.15 ? ' pulse' : '';
+        const rp = e.right.pulse > 0.15 ? ' pulse' : '';
+        lab.innerHTML = `<span class="gate-l${lp}">${fmtGate(e.left)}</span> <span class="gate-r${rp}">${fmtGate(e.right)}</span>`;
         this.placeLabel(lab, 0, 2.6, e.z, '');
       } else if (e.kind === 'weapon') {
         lab.style.display = e.alive ? 'block' : 'none';
-        if (e.alive) this.placeLabel(lab, e.x, 2.3, e.z, `${Math.ceil(e.hp)}`);
+        if (e.alive) {
+          const hits = hitsRemaining(e.hp, snap.squad.unitCount, snap.squad.weaponId);
+          lab.innerHTML = `<div class="hits">${hits}</div><div class="hits-sub">${hitsWord(hits)}</div>`;
+          this.placeLabel(lab, e.x, 2.4, e.z, '');
+        }
       } else if (e.kind === 'horde') {
         lab.style.display = e.alive ? 'block' : 'none';
-        if (e.alive) this.placeLabel(lab, e.x, 2.3, e.z, String(e.count));
+        if (e.alive) {
+          const hits = hitsRemaining(e.totalHp, snap.squad.unitCount, snap.squad.weaponId);
+          lab.innerHTML = `<div class="hits">${e.count}</div><div class="hits-sub">${hits} ${hitsWord(hits)}</div>`;
+          this.placeLabel(lab, e.x, 2.4, e.z, '');
+        }
       } else if (e.kind === 'boss') {
         lab.style.display = e.alive ? 'block' : 'none';
         if (e.alive) {
           const pct = Math.max(0, e.hp / e.maxHp);
-          lab.innerHTML = `<div class="boss-name">${e.name}</div><div class="boss-bar"><i style="width:${pct * 100}%"></i></div><div>${Math.ceil(e.hp)}</div>`;
+          const hits = hitsRemaining(e.hp, snap.squad.unitCount, snap.squad.weaponId);
+          lab.innerHTML = `<div class="boss-name">${e.mini ? 'MINI · ' : ''}${e.name}</div><div class="boss-bar"><i style="width:${pct * 100}%"></i></div><div class="hits">${hits} ${hitsWord(hits)}</div>`;
           this.placeLabel(lab, e.x, e.size + 1.5, e.z, '');
         }
       } else {
@@ -443,16 +459,26 @@ function makeGatePanel(color: number, x: number) {
   return m;
 }
 
-function fmtGate(side: { op: string; value: number }): string {
+function hitsWord(n: number): string {
+  if (n === 1) return 'zásah';
+  if (n >= 2 && n <= 4) return 'zásahy';
+  return 'zásahů';
+}
+
+function fmtGate(side: RuntimeGateSide | { op: string; value: number }): string {
+  const v =
+    side.op === 'multiply'
+      ? (Math.round(side.value * 10) / 10).toString()
+      : String(Math.round(side.value));
   switch (side.op) {
     case 'add':
-      return `+${side.value}`;
+      return `+${v}`;
     case 'multiply':
-      return `×${side.value}`;
+      return `×${v}`;
     case 'subtract':
-      return `−${side.value}`;
+      return `−${v}`;
     case 'divide':
-      return `÷${side.value}`;
+      return `÷${v}`;
     default:
       return '?';
   }

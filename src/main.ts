@@ -45,7 +45,7 @@ function refreshMenu() {
     btn.disabled = locked;
     const best = progress.best[lvl.levelId];
     btn.innerHTML = `<span>L${lvl.levelId} · ${lvl.name}</span><span class="meta">${
-      locked ? 'Zamčeno' : best ? `Nejlepší zbytek: ${best}` : 'Odemčeno'
+      locked ? 'Zamčeno' : `${lvl.gimmick}${best ? ` · best ${best}` : ''}`
     }</span>`;
     btn.addEventListener('click', () => startLevel(lvl.levelId));
     levelList.appendChild(btn);

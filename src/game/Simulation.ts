@@ -2,7 +2,9 @@ import { LANE_WIDTH, footprintKills, meleeExchange } from './config';
 import { PlayerSquad } from './PlayerSquad';
 import { armyDps, getWeapon, type WeaponId } from './Weapons';
 import {
+  gateShootDefaults,
   getLevel,
+  type GateOp,
   type GateSide,
   type LevelDef,
   type LevelEntity,
@@ -32,14 +34,26 @@ export interface Projectile {
   scale: number;
 }
 
+export interface RuntimeGateSide {
+  op: GateOp;
+  value: number;
+  shootGain: number;
+  maxValue: number;
+  shootable: boolean;
+  /** Visual pulse 0..1 after a shoot tick */
+  pulse: number;
+}
+
 export interface RuntimeGate {
   kind: 'gate';
   id: number;
   z: number;
-  left: GateSide;
-  right: GateSide;
+  left: RuntimeGateSide;
+  right: RuntimeGateSide;
   halfWidth: number;
   triggered: boolean;
+  hitAccLeft: number;
+  hitAccRight: number;
 }
 
 export interface RuntimeWeaponTarget {
@@ -89,6 +103,7 @@ export interface RuntimeBoss {
   size: number;
   rewardWeapon?: WeaponId;
   attack?: 'slam' | 'barrel';
+  mini: boolean;
   alive: boolean;
   attackCd: number;
   slamX: number | null;
@@ -105,6 +120,7 @@ export type RuntimeEntity =
 export interface SimEvent {
   type:
     | 'gate'
+    | 'gate_shot'
     | 'weapon_pickup'
     | 'hazard_hit'
     | 'horde_kill'
@@ -143,6 +159,18 @@ function uid() {
   return nextId++;
 }
 
+function toRuntimeSide(side: GateSide): RuntimeGateSide {
+  const d = gateShootDefaults(side);
+  return {
+    op: side.op,
+    value: side.value,
+    shootGain: d.shootGain,
+    maxValue: d.maxValue,
+    shootable: d.shootable,
+    pulse: 0,
+  };
+}
+
 export class Simulation {
   phase: GamePhase = 'ready';
   level!: LevelDef;
@@ -169,9 +197,6 @@ export class Simulation {
   }
 
   start() {
-    if (this.phase === 'ready' || this.phase === 'lost' || this.phase === 'won') {
-      // allow restart of same level
-    }
     this.phase = 'playing';
   }
 
@@ -182,10 +207,12 @@ export class Simulation {
           kind: 'gate',
           id: uid(),
           z: e.z,
-          left: e.left,
-          right: e.right,
+          left: toRuntimeSide(e.left),
+          right: toRuntimeSide(e.right),
           halfWidth: e.halfWidth ?? LANE_WIDTH / 2,
           triggered: false,
+          hitAccLeft: 0,
+          hitAccRight: 0,
         };
       case 'weapon_target':
         return {
@@ -235,6 +262,7 @@ export class Simulation {
           size: e.size,
           rewardWeapon: e.rewardWeapon,
           attack: e.attack,
+          mini: !!e.mini,
           alive: true,
           attackCd: 2.2,
           slamX: null,
@@ -247,6 +275,7 @@ export class Simulation {
     this.events = [];
     if (this.phase !== 'playing') {
       this.updateFloats(dt);
+      this.decayGatePulses(dt);
       return;
     }
 
@@ -266,6 +295,7 @@ export class Simulation {
     this.resolveBossContact();
     this.checkFinish();
     this.updateFloats(dt);
+    this.decayGatePulses(dt);
 
     if (!this.squad.alive()) {
       this.phase = 'lost';
@@ -273,11 +303,18 @@ export class Simulation {
     }
   }
 
+  private decayGatePulses(dt: number) {
+    for (const e of this.entities) {
+      if (e.kind !== 'gate') continue;
+      e.left.pulse = Math.max(0, e.left.pulse - dt * 4);
+      e.right.pulse = Math.max(0, e.right.pulse - dt * 4);
+    }
+  }
+
   private updateHordes(dt: number) {
     for (const e of this.entities) {
       if (e.kind !== 'horde' || !e.alive) continue;
-      // walk toward player on Z
-      if (e.z > this.squad.z + 1) {
+      if (e.moveSpeed > 0 && e.z > this.squad.z + 1) {
         e.z -= e.moveSpeed * dt;
       }
     }
@@ -289,7 +326,6 @@ export class Simulation {
       e.attackCd -= dt;
       e.contactCd = Math.max(0, e.contactCd - dt);
       const dist = e.z - this.squad.z;
-      // simple slam telegraph: set slamX toward player periodically
       if (e.attack && dist < 28 && dist > 4 && e.attackCd <= 0) {
         e.slamX = this.squad.x;
         e.attackCd = e.attack === 'slam' ? 2.8 : 3.2;
@@ -303,22 +339,24 @@ export class Simulation {
         }
         e.slamX = null;
       }
-      // slow near boss
-      this.squad.blocked = dist < 6 && dist > -1 && e.alive;
     }
-    if (!this.entities.some((e) => e.kind === 'boss' && e.alive && e.z - this.squad.z < 6)) {
-      this.squad.blocked = false;
-    }
+    this.squad.blocked = this.entities.some(
+      (e) =>
+        e.kind === 'boss' &&
+        e.alive &&
+        !e.mini &&
+        e.z - this.squad.z < 6 &&
+        e.z - this.squad.z > -1,
+    );
   }
 
   private fire(dt: number) {
     const w = this.squad.weapon;
-    // Fire rate scales gently with crowd (cap visual spam)
     const rate = w.fireRate * (1 + Math.min(8, Math.sqrt(this.squad.unitCount) * 0.35));
     this.fireAcc += dt * rate;
     const dps = armyDps(this.squad.unitCount, this.squad.weaponId);
-    // Mathematical damage applied each frame to nearest forward targets
     this.applyMathDamage(dt, dps);
+    this.applyGateShots(dt, rate);
 
     while (this.fireAcc >= 1) {
       this.fireAcc -= 1;
@@ -338,13 +376,72 @@ export class Simulation {
         });
       }
     }
-    // trim
     if (this.projectiles.length > 120) {
       this.projectiles = this.projectiles.filter((p) => p.alive).slice(-80);
     }
   }
 
-  /** Continuous DPS model — projectiles are mostly feedback + soft hits. */
+  /**
+   * Classic ad mechanic: while a shootable gate is ahead, hits raise its value.
+   * Aim side by squad.x (left half / right half).
+   */
+  private applyGateShots(dt: number, fireRate: number) {
+    const range = 32;
+    for (const e of this.entities) {
+      if (e.kind !== 'gate' || e.triggered) continue;
+      const dz = e.z - this.squad.z;
+      if (dz < 1 || dz > range) continue;
+
+      const aimingLeft = this.squad.x < 0;
+      const side = aimingLeft ? e.left : e.right;
+      if (!side.shootable) continue;
+
+      // Slow readable growth: ~1 gain tick per ~0.35–0.7s at pistol, mild crowd scale
+      const hitRate = fireRate * (0.22 + Math.min(0.35, Math.sqrt(this.squad.unitCount) * 0.035));
+      if (aimingLeft) e.hitAccLeft += hitRate * dt;
+      else e.hitAccRight += hitRate * dt;
+
+      const acc = aimingLeft ? e.hitAccLeft : e.hitAccRight;
+      const whole = Math.floor(acc);
+      if (whole <= 0) continue;
+      if (aimingLeft) e.hitAccLeft -= whole;
+      else e.hitAccRight -= whole;
+
+      for (let i = 0; i < whole; i++) {
+        if (!this.bumpGateSide(side)) break;
+      }
+      if (whole > 0) {
+        side.pulse = 1;
+        this.events.push({
+          type: 'gate_shot',
+          payload: { gateId: e.id, side: aimingLeft ? 'left' : 'right', value: side.value },
+        });
+      }
+    }
+  }
+
+  private bumpGateSide(side: RuntimeGateSide): boolean {
+    if (!side.shootable) return false;
+    if (side.op === 'subtract') {
+      side.value = Math.max(0, side.value - side.shootGain);
+      if (side.value <= 0) {
+        side.op = 'add';
+        side.value = 0;
+      }
+      return true;
+    }
+    if (side.op === 'divide') return false;
+    if (side.value >= side.maxValue) return false;
+    side.value = Math.min(side.maxValue, side.value + side.shootGain);
+    // multiply: keep one decimal
+    if (side.op === 'multiply') {
+      side.value = Math.round(side.value * 10) / 10;
+    } else {
+      side.value = Math.round(side.value);
+    }
+    return true;
+  }
+
   private applyMathDamage(dt: number, dps: number) {
     let remaining = dps * dt;
     const targets = this.entities
@@ -398,12 +495,25 @@ export class Simulation {
         p.alive = false;
         continue;
       }
-      // soft hit detection on nearest target for VFX
       for (const e of this.entities) {
         if (!p.alive) break;
-        if (e.kind === 'weapon' && e.alive) {
+        if (e.kind === 'gate' && !e.triggered) {
+          if (Math.abs(p.z - e.z) < 1.0) {
+            const leftHit = p.x < 0;
+            const side = leftHit ? e.left : e.right;
+            if (side.shootable) {
+              this.bumpGateSide(side);
+              side.pulse = 1;
+              p.alive = false;
+              this.events.push({
+                type: 'gate_shot',
+                payload: { gateId: e.id, side: leftHit ? 'left' : 'right' },
+              });
+            }
+          }
+        } else if (e.kind === 'weapon' && e.alive) {
           if (Math.abs(p.z - e.z) < 1.2 && Math.abs(p.x - e.x) < 1.4) {
-            e.hp -= p.damage * 0.15; // light extra; math DPS is primary
+            e.hp -= p.damage * 0.15;
             p.alive = false;
             if (e.hp <= 0) this.breakWeapon(e);
           }
@@ -426,10 +536,7 @@ export class Simulation {
     t.hp = 0;
     this.squad.weaponId = t.weaponId;
     this.pushFloat(t.x, 2.4, t.z, getWeapon(t.weaponId).name, '#ffd24a');
-    this.events.push({
-      type: 'weapon_pickup',
-      payload: { weaponId: t.weaponId },
-    });
+    this.events.push({ type: 'weapon_pickup', payload: { weaponId: t.weaponId } });
     this.events.push({ type: 'crate_break', payload: { x: t.x, z: t.z } });
   }
 
@@ -439,9 +546,9 @@ export class Simulation {
     b.hp = 0;
     if (b.rewardWeapon) this.squad.weaponId = b.rewardWeapon;
     this.squad.blocked = false;
-    this.pushFloat(b.x, 3, b.z, 'BOSS DOWN', '#ffee88');
-    this.events.push({ type: 'boss_dead', payload: { name: b.name } });
-    this.finishArmed = true;
+    this.pushFloat(b.x, 3, b.z, b.mini ? 'MINI DOWN' : 'BOSS DOWN', '#ffee88');
+    this.events.push({ type: 'boss_dead', payload: { name: b.name, mini: b.mini } });
+    if (!b.mini) this.finishArmed = true;
   }
 
   private resolveGates() {
@@ -455,11 +562,20 @@ export class Simulation {
         const before = this.squad.unitCount;
         this.squad.applyGate(side.op, side.value);
         const delta = this.squad.unitCount - before;
-        const label = formatGate(side);
-        this.pushFloat(this.squad.x, 2.5, e.z, delta >= 0 ? `+${delta}` : `${delta}`, delta >= 0 ? '#66ff99' : '#ff6688');
+        this.pushFloat(
+          this.squad.x,
+          2.5,
+          e.z,
+          delta >= 0 ? `+${delta}` : `${delta}`,
+          delta >= 0 ? '#66ff99' : '#ff6688',
+        );
         this.events.push({
           type: 'gate',
-          payload: { label, side: this.squad.x < 0 ? 'left' : 'right', delta },
+          payload: {
+            label: formatGate(side),
+            side: this.squad.x < 0 ? 'left' : 'right',
+            delta,
+          },
         });
       }
     }
@@ -521,7 +637,11 @@ export class Simulation {
     for (const e of this.entities) {
       if (e.kind !== 'boss' || !e.alive || e.contactCd > 0) continue;
       const dz = e.z - this.squad.z;
-      if (dz < e.size * 0.7 && dz > -0.5 && Math.abs(e.x - this.squad.x) < e.size * 0.7 + this.squad.radius) {
+      if (
+        dz < e.size * 0.7 &&
+        dz > -0.5 &&
+        Math.abs(e.x - this.squad.x) < e.size * 0.7 + this.squad.radius
+      ) {
         const kills = footprintKills(
           this.squad.unitCount,
           this.squad.radius,
@@ -539,16 +659,16 @@ export class Simulation {
   }
 
   private checkFinish() {
-    const bosses = this.entities.filter((e) => e.kind === 'boss');
-    const bossesDead = bosses.length === 0 || bosses.every((b) => b.kind === 'boss' && !b.alive);
-    if (bossesDead && this.squad.z >= this.level.length - 2) {
+    const finalBosses = this.entities.filter((e) => e.kind === 'boss' && !e.mini);
+    const finalsDead =
+      finalBosses.length === 0 || finalBosses.every((b) => b.kind === 'boss' && !b.alive);
+    if (finalsDead && this.squad.z >= this.level.length - 2) {
       this.phase = 'won';
       this.events.push({ type: 'win' });
       return;
     }
-    // if finish armed after boss and player passes boss z
     if (this.finishArmed) {
-      const boss = bosses.find((b) => b.kind === 'boss') as RuntimeBoss | undefined;
+      const boss = finalBosses.find((b) => b.kind === 'boss') as RuntimeBoss | undefined;
       if (boss && this.squad.z >= boss.z + 1.5) {
         this.phase = 'won';
         this.events.push({ type: 'win' });
@@ -591,15 +711,19 @@ export class Simulation {
   }
 }
 
-function formatGate(side: GateSide): string {
+function formatGate(side: { op: string; value: number }): string {
+  const v =
+    side.op === 'multiply' ? (Math.round(side.value * 10) / 10).toString() : String(Math.round(side.value));
   switch (side.op) {
     case 'add':
-      return `+${side.value}`;
+      return `+${v}`;
     case 'multiply':
-      return `×${side.value}`;
+      return `×${v}`;
     case 'subtract':
-      return `−${side.value}`;
+      return `−${v}`;
     case 'divide':
-      return `÷${side.value}`;
+      return `÷${v}`;
+    default:
+      return v;
   }
 }

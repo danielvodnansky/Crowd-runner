@@ -15,10 +15,11 @@ export const STORAGE_KEYS = {
   sensitivity: 'crowdRunner.sensitivity.v4',
 } as const;
 
-/** Formation radius grows with √count, capped so squad fits in lane. */
+/** Formation radius grows with √count (visual cap), clamped to lane. */
 export function formationRadius(unitCount: number, laneWidth = LANE_WIDTH): number {
-  const raw = 0.55 + Math.sqrt(Math.max(1, unitCount)) * 0.22;
-  return Math.min(raw, laneWidth * 0.42);
+  const n = Math.min(Math.max(1, unitCount), MAX_VISIBLE_UNITS);
+  const raw = 0.55 + Math.sqrt(n) * 0.22;
+  return Math.min(raw, laneWidth * 0.38);
 }
 
 /**

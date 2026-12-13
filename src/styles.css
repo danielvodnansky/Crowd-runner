@@ -215,10 +215,30 @@ button.primary {
 .gate-l {
   color: #7eb6ff;
   margin-right: 28px;
+  display: inline-block;
+  transition: transform 0.08s ease-out;
 }
 .gate-r {
   color: #7dffb0;
   margin-left: 28px;
+  display: inline-block;
+  transition: transform 0.08s ease-out;
+}
+.gate-l.pulse,
+.gate-r.pulse {
+  transform: scale(1.28);
+  color: #fff6a8;
+}
+
+.hits {
+  font-size: 22px;
+  line-height: 1;
+}
+.hits-sub {
+  font-size: 11px;
+  font-weight: 600;
+  color: #ffd89a;
+  opacity: 0.95;
 }
 
 .boss-name {

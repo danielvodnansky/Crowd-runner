@@ -9,7 +9,7 @@ export interface WeaponDef {
   id: WeaponId;
   name: string;
   damage: number;
-  fireRate: number; // shots / sec baseline (scaled in visuals)
+  fireRate: number;
   spread: number;
   meleeMul: number;
   tracerColor: number;
@@ -90,4 +90,20 @@ export function getWeapon(id: WeaponId | string): WeaponDef {
 export function armyDps(unitCount: number, weaponId: WeaponId | string): number {
   const w = getWeapon(weaponId);
   return Math.max(1, unitCount) * w.damage * w.fireRate;
+}
+
+/** Damage dealt by one synchronized volley (all soldiers). */
+export function damagePerHit(unitCount: number, weaponId: WeaponId | string): number {
+  const w = getWeapon(weaponId);
+  return Math.max(1, unitCount) * w.damage;
+}
+
+/** Remaining hits to kill at current squad DPS model. */
+export function hitsRemaining(
+  hp: number,
+  unitCount: number,
+  weaponId: WeaponId | string,
+): number {
+  if (hp <= 0) return 0;
+  return Math.max(1, Math.ceil(hp / damagePerHit(unitCount, weaponId)));
 }

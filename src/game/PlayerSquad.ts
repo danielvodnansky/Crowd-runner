@@ -44,7 +44,7 @@ export class PlayerSquad {
         n += value;
         break;
       case 'multiply':
-        n = Math.floor(n * value);
+        n = Math.floor(n * Math.max(0.1, value));
         break;
       case 'subtract':
         n -= value;
