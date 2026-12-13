@@ -287,21 +287,35 @@ export class Renderer {
         this.hidePart(this.soldier.legR, i);
         continue;
       }
-      const slot = formationSlot(i, n, snap.squad.x, snap.squad.z, r);
+      const slot = formationSlot(i, n, snap.squad.x, snap.squad.z, r, this.animT);
       const phase = slot.phase * Math.PI * 2;
-      const swing = run ? Math.sin(this.animT * 10 + phase) * 0.55 : Math.sin(this.animT * 2 + phase) * 0.08;
-      const bob = run ? Math.abs(Math.sin(this.animT * 10 + phase)) * 0.06 : 0;
-      const shade = 1;
-      void shade;
+      // Per-soldier cadence so the pack doesn't march/fire in lockstep
+      const cadence = 8.5 + slot.phase * 4.5;
+      const swing = run
+        ? Math.sin(this.animT * cadence + phase) * 0.55
+        : Math.sin(this.animT * 2 + phase) * 0.08;
+      const bob = run ? Math.abs(Math.sin(this.animT * cadence + phase)) * 0.07 : 0;
+      const yaw = (slot.phase - 0.5) * 0.35;
       const x = slot.x;
       const z = slot.z;
       const y = 0.42 + bob;
-      this.setPart(this.soldier.body, i, x, y, z, 0.08, 0, 0);
-      this.setPart(this.soldier.head, i, x, y + 0.38, z, 0, 0, 0);
-      // helmet hint: slightly larger head scale tint via scale
-      this.setPart(this.soldier.gun, i, x + 0.18, y + 0.12, z + 0.28, 0.1, 0, swing * 0.15);
-      this.setPart(this.soldier.legL, i, x - 0.07, 0.18, z, swing, 0, 0);
-      this.setPart(this.soldier.legR, i, x + 0.07, 0.18, z, -swing, 0, 0);
+      this.setPart(this.soldier.body, i, x, y, z, 0.08, yaw, 0);
+      this.setPart(this.soldier.head, i, x, y + 0.38, z, 0, yaw, 0);
+      // Each gun aims a bit differently — individual shooters, not drill formation
+      const gunYaw = yaw + Math.sin(this.animT * 2.2 + phase) * 0.12;
+      const gunPitch = 0.05 + Math.sin(this.animT * cadence * 0.5 + phase) * 0.08;
+      this.setPart(
+        this.soldier.gun,
+        i,
+        x + 0.16 + Math.sin(yaw) * 0.05,
+        y + 0.12,
+        z + 0.26,
+        gunPitch,
+        gunYaw,
+        swing * 0.12,
+      );
+      this.setPart(this.soldier.legL, i, x - 0.07, 0.18, z, swing, yaw * 0.3, 0);
+      this.setPart(this.soldier.legR, i, x + 0.07, 0.18, z, -swing, yaw * 0.3, 0);
     }
     for (const m of Object.values(this.soldier)) {
       m.count = n;

@@ -195,13 +195,14 @@ function toRuntimeSide(side: GateSide): RuntimeGateSide {
 }
 
 function zombieStats(type: ZombieType, baseHp: number, baseSpeed: number) {
+  const base = Math.max(2.8, baseSpeed || 3.2);
   if (type === 'runner') {
-    return { hp: Math.max(4, Math.floor(baseHp * 0.55)), speed: baseSpeed * 1.65 || 3.2, radius: 0.22 };
+    return { hp: Math.max(4, Math.floor(baseHp * 0.55)), speed: base * 1.75, radius: 0.22 };
   }
   if (type === 'tank') {
-    return { hp: Math.floor(baseHp * 2.4), speed: (baseSpeed || 1.6) * 0.55, radius: 0.38 };
+    return { hp: Math.floor(baseHp * 2.4), speed: base * 0.65, radius: 0.38 };
   }
-  return { hp: baseHp, speed: baseSpeed || 0, radius: 0.28 };
+  return { hp: baseHp, speed: base, radius: 0.28 };
 }
 
 export class Simulation {
@@ -384,11 +385,16 @@ export class Simulation {
       let sumZ = 0;
       for (const z of e.zombies) {
         if (!z.alive) continue;
-        // Walk toward squad on Z; runners/tanks use own speed
-        if (z.speed > 0 && z.z > this.squad.z + 0.4) {
-          z.z -= z.speed * dt;
-          // slight lateral drift toward squad x
-          z.x += (this.squad.x - z.x) * Math.min(1, 0.35 * dt);
+        // Charge toward the squad (against the run direction)
+        if (z.speed > 0 && z.z > this.squad.z - 1.5) {
+          const dist = z.z - this.squad.z;
+          // Rush harder when in view so the wall of zombies is obvious
+          const rush = dist < 40 ? 1.35 : 1;
+          z.z -= z.speed * rush * dt;
+          // irregular lateral shuffle + drift toward squad
+          z.x += (this.squad.x - z.x) * Math.min(1, 0.55 * dt);
+          z.x += Math.sin(this.time * 3.1 + z.phase * 12) * 0.35 * dt;
+          z.x = Math.max(-LANE_WIDTH / 2 + 0.3, Math.min(LANE_WIDTH / 2 - 0.3, z.x));
         }
         alive++;
         hp += z.hp;
@@ -432,7 +438,7 @@ export class Simulation {
   }
 
   /**
-   * Each soldier fires real bullets from their formation slot.
+   * Each soldier fires from their own crowd slot (independent muzzle).
    * Shot rate ≈ weapon.fireRate × unitCount (capped for perf).
    * Gate increments come ONLY from these bullets.
    */
@@ -450,21 +456,29 @@ export class Simulation {
     const pellets = w.id === 'shotgun' ? 3 : 1;
     while (this.fireAcc >= 1) {
       this.fireAcc -= 1;
+      // Pick next shooter by round-robin so each unit fires separately
       const slot = this.fireSlot % vis;
       this.fireSlot++;
-      const pos = formationSlot(slot, vis, this.squad.x, this.squad.z, this.squad.radius);
+      const pos = formationSlot(
+        slot,
+        vis,
+        this.squad.x,
+        this.squad.z,
+        this.squad.radius,
+        this.time,
+      );
       for (let p = 0; p < pellets; p++) {
-        const spread = (Math.random() - 0.5) * w.spread * 2;
-        const x = pos.x + spread * 0.15;
-        const z = pos.z + 0.55;
+        const spread = (Math.random() - 0.5) * w.spread * 2.4;
+        const x = pos.x + spread * 0.2;
+        const z = pos.z + 0.45 + (Math.random() - 0.5) * 0.25;
         this.projectiles.push({
           id: uid(),
           x,
           z,
           prevX: x,
           prevZ: z,
-          vx: spread * 6,
-          vz: w.projectileSpeed,
+          vx: spread * 7,
+          vz: w.projectileSpeed * (0.92 + Math.random() * 0.16),
           damage: w.damage,
           alive: true,
           color: w.tracerColor,
@@ -491,16 +505,19 @@ export class Simulation {
       if (side.value <= 0) {
         side.op = 'add';
         side.value = 0;
+        side.maxValue = Number.POSITIVE_INFINITY;
       }
       side.pulse = 1;
       return true;
     }
     if (side.op === 'divide') return false;
-    if (side.value >= side.maxValue) {
+    // Add gates are uncapped (maxValue = Infinity); multiply may still cap
+    if (Number.isFinite(side.maxValue) && side.value >= side.maxValue) {
       side.pulse = 0.4;
       return false;
     }
-    side.value = Math.min(side.maxValue, side.value + side.shootGain);
+    const next = side.value + side.shootGain;
+    side.value = Number.isFinite(side.maxValue) ? Math.min(side.maxValue, next) : next;
     if (side.op === 'multiply') side.value = Math.round(side.value * 10) / 10;
     else side.value = Math.round(side.value * 10) / 10;
     side.pulse = 1;
@@ -517,7 +534,8 @@ export class Simulation {
           (e.kind === 'boss' && e.alive),
       )
       .filter((e) => {
-        const maxR = e.kind === 'horde' ? 22 : 38;
+        // Let charging hordes get closer before math-DPS melts them
+        const maxR = e.kind === 'horde' ? 12 : 38;
         return e.z >= this.squad.z - 0.5 && e.z <= this.squad.z + maxR;
       })
       .sort((a, b) => a.z - b.z);

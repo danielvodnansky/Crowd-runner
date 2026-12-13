@@ -218,8 +218,10 @@ function shootBuff(side, optimal) {
   const s = { ...side };
   if (!optimal) return s;
   if (s.op === 'add') {
-    const room = (s.maxValue ?? 36) - s.value;
-    s.value = Math.min(s.maxValue ?? 36, s.value + Math.max(2, Math.floor(room * 0.2)));
+    // Uncapped add gates — optimal play pumps value without a 36 ceiling
+    const max = s.maxValue;
+    const bump = Math.max(4, Math.floor(s.value * 0.35) + 3);
+    s.value = Number.isFinite(max) ? Math.min(max, s.value + bump) : s.value + bump;
   } else if (s.op === 'multiply') {
     s.value = Math.min(s.maxValue ?? 3.5, Math.round((s.value + 0.2) * 10) / 10);
   } else if (s.op === 'subtract') {

@@ -5,7 +5,7 @@ export type GateOp = 'add' | 'multiply' | 'subtract' | 'divide';
 /**
  * Shootable gate side.
  * - shootGain: value delta per registered hit while aiming at this side
- * - maxValue: hard cap (for subtract, can climb toward/past 0 if max > 0)
+ * - maxValue: optional hard cap (omit for uncapped add gates)
  * - shootable: default true for add/mul/sub; divide usually false
  */
 export interface GateSide {
@@ -80,8 +80,9 @@ export interface LevelDef {
   entities: LevelEntity[];
 }
 
-function add(v: number, gain = 1, max = 36): GateSide {
-  return { op: 'add', value: v, shootGain: gain, maxValue: max, shootable: true };
+/** Add gates are uncapped — shooting can grow value without a 36 ceiling. */
+function add(v: number, gain = 1): GateSide {
+  return { op: 'add', value: v, shootGain: gain, shootable: true };
 }
 function mul(v: number, gain = 0.05, max = 3.5): GateSide {
   return { op: 'multiply', value: v, shootGain: gain, maxValue: max, shootable: true };
@@ -116,11 +117,12 @@ export const LEVELS: LevelDef[] = [
     entities: [
       { type: 'gate_pair', z: 16, left: add(4), right: add(6) },
       { type: 'gate_pair', z: 32, left: mul(2), right: add(8) },
+      { type: 'zombie_horde', z: 42, x: 0, count: 40, hpPerZombie: 7, moveSpeed: 5.5, mix: 'runners' },
       { type: 'weapon_target', z: 48, x: 0, hp: 70, weaponId: 'smg' },
-      { type: 'zombie_horde', z: 62, x: 0, count: 28, hpPerZombie: 8, moveSpeed: 1.5, mix: 'mixed' },
+      { type: 'zombie_horde', z: 62, x: 0, count: 28, hpPerZombie: 8, moveSpeed: 4.8, mix: 'mixed' },
       { type: 'gate_pair', z: 78, left: add(10), right: add(5) },
       { type: 'static_hazard', z: 92, x: -3, width: 2, subtype: 'spikes' },
-      { type: 'zombie_horde', z: 108, x: 1.5, count: 36, hpPerZombie: 8, moveSpeed: 1.8, mix: 'mixed' },
+      { type: 'zombie_horde', z: 108, x: 1.5, count: 36, hpPerZombie: 8, moveSpeed: 5.5, mix: 'mixed' },
       { type: 'gate_pair', z: 124, left: add(12), right: sub(6) },
       { type: 'weapon_target', z: 140, x: -2, hp: 120, weaponId: 'smg' },
       { type: 'static_hazard', z: 155, x: 2.8, width: 2.2, subtype: 'saw' },
@@ -134,7 +136,7 @@ export const LEVELS: LevelDef[] = [
         attack: 'slam',
       },
       { type: 'gate_pair', z: 195, left: mul(2), right: add(15) },
-      { type: 'zombie_horde', z: 215, x: 0, count: 43, hpPerZombie: 9, moveSpeed: 2.0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 215, x: 0, count: 43, hpPerZombie: 9, moveSpeed: 5.9, mix: 'mixed' },
       { type: 'gate_pair', z: 235, left: add(18), right: add(10) },
       {
         type: 'boss',
@@ -160,14 +162,14 @@ export const LEVELS: LevelDef[] = [
       { type: 'gate_pair', z: 14, left: add(8), right: mul(2) },
       { type: 'static_hazard', z: 28, x: 2.6, width: 2.4, subtype: 'wall', frontal: true },
       { type: 'weapon_target', z: 42, x: -2, hp: 110, weaponId: 'smg' },
-      { type: 'zombie_horde', z: 56, x: 0, count: 39, hpPerZombie: 10, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 56, x: 0, count: 39, hpPerZombie: 10, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'gate_pair', z: 72, left: add(12), right: add(7) },
       { type: 'static_hazard', z: 88, x: -2.5, width: 2.6, subtype: 'saw' },
-      { type: 'zombie_horde', z: 104, x: 1, count: 54, hpPerZombie: 10, moveSpeed: 2.2, mix: 'mixed' },
+      { type: 'zombie_horde', z: 104, x: 1, count: 54, hpPerZombie: 10, moveSpeed: 6.3, mix: 'mixed' },
       { type: 'gate_pair', z: 120, left: mul(2), right: add(14) },
       { type: 'weapon_target', z: 138, x: 2, hp: 180, weaponId: 'assault_rifle' },
       { type: 'static_hazard', z: 152, x: 0, width: 2.8, subtype: 'pit' },
-      { type: 'zombie_horde', z: 168, x: -1.5, count: 50, hpPerZombie: 11, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 168, x: -1.5, count: 50, hpPerZombie: 11, moveSpeed: 3.8, mix: 'mixed' },
       {
         type: 'boss',
         z: 188,
@@ -180,7 +182,7 @@ export const LEVELS: LevelDef[] = [
       { type: 'gate_pair', z: 208, left: add(20), right: sub(8) },
       { type: 'static_hazard', z: 224, x: 3, width: 2, subtype: 'spikes' },
       { type: 'static_hazard', z: 224, x: -3, width: 2, subtype: 'spikes' },
-      { type: 'zombie_horde', z: 242, x: 0, count: 72, hpPerZombie: 11, moveSpeed: 2.4, mix: 'mixed' },
+      { type: 'zombie_horde', z: 242, x: 0, count: 72, hpPerZombie: 11, moveSpeed: 6.8, mix: 'mixed' },
       { type: 'gate_pair', z: 262, left: mul(2), right: add(22) },
       { type: 'weapon_target', z: 280, x: 0, hp: 220, weaponId: 'assault_rifle' },
       {
@@ -208,10 +210,10 @@ export const LEVELS: LevelDef[] = [
       { type: 'static_hazard', z: 28, x: -3.1, width: 1.8, subtype: 'laser' },
       { type: 'static_hazard', z: 28, x: 3.1, width: 1.8, subtype: 'laser' },
       { type: 'weapon_target', z: 44, x: 0, hp: 150, weaponId: 'assault_rifle' },
-      { type: 'zombie_horde', z: 60, x: 0, count: 57, hpPerZombie: 12, moveSpeed: 2.3, mix: 'mixed' },
+      { type: 'zombie_horde', z: 60, x: 0, count: 57, hpPerZombie: 12, moveSpeed: 6.6, mix: 'mixed' },
       { type: 'gate_pair', z: 78, left: sub(12, 1, 24), right: add(16) },
       { type: 'static_hazard', z: 94, x: 0, width: 2.4, subtype: 'saw' },
-      { type: 'zombie_horde', z: 110, x: 2, count: 46, hpPerZombie: 12, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 110, x: 2, count: 46, hpPerZombie: 12, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'gate_pair', z: 128, left: add(18), right: mul(3, 0.05, 3.5) },
       { type: 'weapon_target', z: 146, x: -2, hp: 240, weaponId: 'shotgun' },
       {
@@ -226,9 +228,9 @@ export const LEVELS: LevelDef[] = [
       { type: 'gate_pair', z: 188, left: sub(18, 1, 24), right: add(22) },
       { type: 'static_hazard', z: 204, x: -3, width: 1.8, subtype: 'laser' },
       { type: 'static_hazard', z: 204, x: 3, width: 1.8, subtype: 'laser' },
-      { type: 'zombie_horde', z: 222, x: -1, count: 81, hpPerZombie: 12, moveSpeed: 2.6, mix: 'mixed' },
+      { type: 'zombie_horde', z: 222, x: -1, count: 81, hpPerZombie: 12, moveSpeed: 4.8, mix: 'mixed' },
       { type: 'gate_pair', z: 242, left: mul(2), right: add(28) },
-      { type: 'zombie_horde', z: 260, x: 1.5, count: 64, hpPerZombie: 13, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 260, x: 1.5, count: 64, hpPerZombie: 13, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'static_hazard', z: 278, x: 2, width: 2.6, subtype: 'spikes' },
       { type: 'gate_pair', z: 295, left: add(30), right: div(2) },
       {
@@ -254,14 +256,14 @@ export const LEVELS: LevelDef[] = [
     entities: [
       { type: 'gate_pair', z: 12, left: add(12), right: mul(2) },
       { type: 'weapon_target', z: 28, x: 2, hp: 140, weaponId: 'assault_rifle' },
-      { type: 'zombie_horde', z: 44, x: 0, count: 72, hpPerZombie: 12, moveSpeed: 2.5, mix: 'mixed' },
+      { type: 'zombie_horde', z: 44, x: 0, count: 72, hpPerZombie: 12, moveSpeed: 4.7, mix: 'mixed' },
       { type: 'static_hazard', z: 60, x: -2.4, width: 2.6, subtype: 'wall', frontal: true },
       { type: 'gate_pair', z: 76, left: mul(2), right: add(24) },
-      { type: 'zombie_horde', z: 92, x: -1.5, count: 86, hpPerZombie: 13, moveSpeed: 2.7, mix: 'mixed' },
+      { type: 'zombie_horde', z: 92, x: -1.5, count: 86, hpPerZombie: 13, moveSpeed: 5.0, mix: 'mixed' },
       { type: 'weapon_target', z: 110, x: 0, hp: 260, weaponId: 'shotgun' },
       { type: 'static_hazard', z: 126, x: 2.8, width: 2.2, subtype: 'pit' },
       { type: 'gate_pair', z: 142, left: add(28), right: sub(10) },
-      { type: 'zombie_horde', z: 158, x: 1, count: 63, hpPerZombie: 14, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 158, x: 1, count: 63, hpPerZombie: 14, moveSpeed: 3.8, mix: 'mixed' },
       {
         type: 'boss',
         z: 180,
@@ -273,10 +275,10 @@ export const LEVELS: LevelDef[] = [
       },
       { type: 'gate_pair', z: 200, left: mul(2), right: add(32) },
       { type: 'static_hazard', z: 216, x: 0, width: 3, subtype: 'saw' },
-      { type: 'zombie_horde', z: 234, x: 0, count: 99, hpPerZombie: 14, moveSpeed: 2.9, mix: 'mixed' },
+      { type: 'zombie_horde', z: 234, x: 0, count: 99, hpPerZombie: 14, moveSpeed: 5.3, mix: 'mixed' },
       { type: 'weapon_target', z: 252, x: -2, hp: 300, weaponId: 'shotgun' },
       { type: 'gate_pair', z: 270, left: add(36), right: div(2) },
-      { type: 'zombie_horde', z: 290, x: 2, count: 75, hpPerZombie: 14, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 290, x: 2, count: 75, hpPerZombie: 14, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'static_hazard', z: 308, x: -3, width: 2, subtype: 'spikes' },
       { type: 'gate_pair', z: 325, left: mul(2), right: add(40) },
       {
@@ -303,11 +305,11 @@ export const LEVELS: LevelDef[] = [
       { type: 'gate_pair', z: 12, left: mul(2), right: add(16) },
       { type: 'static_hazard', z: 26, x: 0, width: 2.4, subtype: 'saw' },
       { type: 'weapon_target', z: 42, x: -2, hp: 200, weaponId: 'shotgun' },
-      { type: 'zombie_horde', z: 58, x: 0, count: 90, hpPerZombie: 15, moveSpeed: 2.8, mix: 'mixed' },
+      { type: 'zombie_horde', z: 58, x: 0, count: 90, hpPerZombie: 15, moveSpeed: 5.1, mix: 'mixed' },
       { type: 'gate_pair', z: 76, left: add(30), right: mul(3, 0.05, 3.5) },
       { type: 'static_hazard', z: 92, x: -3.1, width: 1.8, subtype: 'laser' },
       { type: 'static_hazard', z: 92, x: 3.1, width: 1.8, subtype: 'laser' },
-      { type: 'zombie_horde', z: 110, x: 1.5, count: 72, hpPerZombie: 15, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 110, x: 1.5, count: 72, hpPerZombie: 15, moveSpeed: 3.8, mix: 'mixed' },
       {
         type: 'boss',
         z: 132,
@@ -319,7 +321,7 @@ export const LEVELS: LevelDef[] = [
       },
       { type: 'weapon_target', z: 152, x: 0, hp: 340, weaponId: 'laser' },
       { type: 'gate_pair', z: 170, left: sub(22, 1, 28), right: add(40) },
-      { type: 'zombie_horde', z: 190, x: -1, count: 108, hpPerZombie: 16, moveSpeed: 3.0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 190, x: -1, count: 108, hpPerZombie: 16, moveSpeed: 5.5, mix: 'mixed' },
       { type: 'static_hazard', z: 208, x: 2.2, width: 2.8, subtype: 'spikes' },
       { type: 'gate_pair', z: 226, left: mul(2), right: add(45) },
       {
@@ -331,7 +333,7 @@ export const LEVELS: LevelDef[] = [
         mini: true,
         attack: 'barrel',
       },
-      { type: 'zombie_horde', z: 270, x: 0, count: 99, hpPerZombie: 16, moveSpeed: 3.1, mix: 'mixed' },
+      { type: 'zombie_horde', z: 270, x: 0, count: 99, hpPerZombie: 16, moveSpeed: 5.6, mix: 'mixed' },
       { type: 'gate_pair', z: 290, left: add(50), right: div(2) },
       { type: 'weapon_target', z: 310, x: 2, hp: 380, weaponId: 'laser' },
       { type: 'static_hazard', z: 328, x: -2.5, width: 2.4, subtype: 'wall', frontal: true },
@@ -359,11 +361,11 @@ export const LEVELS: LevelDef[] = [
     entities: [
       { type: 'gate_pair', z: 12, left: add(14), right: mul(2) },
       { type: 'static_hazard', z: 24, x: 2.5, width: 2.2, subtype: 'spikes' },
-      { type: 'zombie_horde', z: 40, x: 0, count: 64, hpPerZombie: 14, moveSpeed: 3.2, mix: 'mixed' },
+      { type: 'zombie_horde', z: 40, x: 0, count: 64, hpPerZombie: 14, moveSpeed: 5.8, mix: 'mixed' },
       { type: 'gate_pair', z: 56, left: sub(16, 1, 28), right: add(20) },
       { type: 'weapon_target', z: 72, x: -2, hp: 220, weaponId: 'shotgun' },
       { type: 'static_hazard', z: 88, x: 0, width: 2.6, subtype: 'saw' },
-      { type: 'zombie_horde', z: 104, x: 2, count: 54, hpPerZombie: 14, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 104, x: 2, count: 54, hpPerZombie: 14, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'gate_pair', z: 120, left: mul(2), right: add(28) },
       { type: 'static_hazard', z: 136, x: -3, width: 1.8, subtype: 'laser' },
       { type: 'static_hazard', z: 136, x: 3, width: 1.8, subtype: 'laser' },
@@ -377,11 +379,11 @@ export const LEVELS: LevelDef[] = [
         attack: 'slam',
       },
       { type: 'gate_pair', z: 178, left: sub(20, 1, 28), right: add(32) },
-      { type: 'zombie_horde', z: 196, x: 0, count: 90, hpPerZombie: 15, moveSpeed: 3.4, mix: 'mixed' },
+      { type: 'zombie_horde', z: 196, x: 0, count: 90, hpPerZombie: 15, moveSpeed: 6.1, mix: 'mixed' },
       { type: 'weapon_target', z: 214, x: 1.5, hp: 320, weaponId: 'laser' },
       { type: 'static_hazard', z: 230, x: -2.2, width: 2.4, subtype: 'pit' },
       { type: 'gate_pair', z: 248, left: mul(3, 0.05, 3.5), right: add(36) },
-      { type: 'zombie_horde', z: 266, x: -1, count: 79, hpPerZombie: 15, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 266, x: -1, count: 79, hpPerZombie: 15, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'static_hazard', z: 282, x: 2.6, width: 2.2, subtype: 'wall', frontal: true },
       { type: 'gate_pair', z: 300, left: add(42), right: div(2) },
       {
@@ -393,7 +395,7 @@ export const LEVELS: LevelDef[] = [
         mini: true,
         attack: 'barrel',
       },
-      { type: 'zombie_horde', z: 344, x: 0, count: 108, hpPerZombie: 16, moveSpeed: 3.5, mix: 'mixed' },
+      { type: 'zombie_horde', z: 344, x: 0, count: 108, hpPerZombie: 16, moveSpeed: 6.2, mix: 'mixed' },
       { type: 'gate_pair', z: 362, left: mul(2), right: add(48) },
       { type: 'weapon_target', z: 378, x: 0, hp: 360, weaponId: 'laser' },
       {
@@ -419,10 +421,10 @@ export const LEVELS: LevelDef[] = [
     entities: [
       { type: 'gate_pair', z: 12, left: mul(2), right: add(18) },
       { type: 'weapon_target', z: 28, x: 0, hp: 200, weaponId: 'shotgun' },
-      { type: 'zombie_horde', z: 44, x: 0, count: 81, hpPerZombie: 15, moveSpeed: 2.8, mix: 'mixed' },
+      { type: 'zombie_horde', z: 44, x: 0, count: 81, hpPerZombie: 15, moveSpeed: 5.1, mix: 'mixed' },
       { type: 'gate_pair', z: 60, left: add(24), right: sub(12) },
       { type: 'static_hazard', z: 76, x: 2.8, width: 2.2, subtype: 'spikes' },
-      { type: 'zombie_horde', z: 92, x: -1.5, count: 68, hpPerZombie: 15, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 92, x: -1.5, count: 68, hpPerZombie: 15, moveSpeed: 3.8, mix: 'mixed' },
       {
         type: 'boss',
         z: 112,
@@ -436,7 +438,7 @@ export const LEVELS: LevelDef[] = [
       { type: 'weapon_target', z: 150, x: -2, hp: 320, weaponId: 'laser' },
       { type: 'static_hazard', z: 166, x: -3, width: 1.8, subtype: 'laser' },
       { type: 'static_hazard', z: 166, x: 3, width: 1.8, subtype: 'laser' },
-      { type: 'zombie_horde', z: 184, x: 1, count: 99, hpPerZombie: 16, moveSpeed: 3.0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 184, x: 1, count: 99, hpPerZombie: 16, moveSpeed: 5.5, mix: 'mixed' },
       { type: 'gate_pair', z: 202, left: sub(24, 1, 28), right: add(40) },
       {
         type: 'boss',
@@ -447,11 +449,11 @@ export const LEVELS: LevelDef[] = [
         mini: true,
         attack: 'barrel',
       },
-      { type: 'zombie_horde', z: 246, x: 0, count: 90, hpPerZombie: 16, moveSpeed: 0, mix: 'mixed' },
+      { type: 'zombie_horde', z: 246, x: 0, count: 90, hpPerZombie: 16, moveSpeed: 3.8, mix: 'mixed' },
       { type: 'gate_pair', z: 264, left: mul(3, 0.05, 3.5), right: add(48) },
       { type: 'static_hazard', z: 280, x: 0, width: 3, subtype: 'saw' },
       { type: 'weapon_target', z: 298, x: 2, hp: 400, weaponId: 'laser' },
-      { type: 'zombie_horde', z: 316, x: -1, count: 117, hpPerZombie: 17, moveSpeed: 3.2, mix: 'mixed' },
+      { type: 'zombie_horde', z: 316, x: -1, count: 117, hpPerZombie: 17, moveSpeed: 5.8, mix: 'mixed' },
       {
         type: 'boss',
         z: 338,
@@ -463,7 +465,7 @@ export const LEVELS: LevelDef[] = [
       },
       { type: 'gate_pair', z: 358, left: add(55), right: div(2) },
       { type: 'static_hazard', z: 374, x: -2.4, width: 2.4, subtype: 'wall', frontal: true },
-      { type: 'zombie_horde', z: 390, x: 0, count: 126, hpPerZombie: 17, moveSpeed: 3.3, mix: 'mixed' },
+      { type: 'zombie_horde', z: 390, x: 0, count: 126, hpPerZombie: 17, moveSpeed: 5.9, mix: 'mixed' },
       { type: 'gate_pair', z: 400, left: mul(2), right: add(60) },
       {
         type: 'boss',
@@ -482,10 +484,12 @@ export function getLevel(id: number): LevelDef {
   return LEVELS.find((l) => l.levelId === id) ?? LEVELS[0];
 }
 
-/** Defaults when level data omits shoot fields */
-export function gateShootDefaults(side: GateSide): Required<
-  Pick<GateSide, 'shootGain' | 'maxValue' | 'shootable'>
-> {
+/** Defaults when level data omits shoot fields. Add gates: no max (Infinity). */
+export function gateShootDefaults(side: GateSide): {
+  shootGain: number;
+  maxValue: number;
+  shootable: boolean;
+} {
   const shootable = side.shootable ?? side.op !== 'divide';
   if (side.op === 'multiply') {
     return { shootGain: side.shootGain ?? 0.05, maxValue: side.maxValue ?? 3.5, shootable };
@@ -496,5 +500,10 @@ export function gateShootDefaults(side: GateSide): Required<
   if (side.op === 'divide') {
     return { shootGain: 0, maxValue: side.value, shootable: false };
   }
-  return { shootGain: side.shootGain ?? 1, maxValue: side.maxValue ?? 36, shootable };
+  // Uncapped add — Daniel feedback: remove the 36 ceiling
+  return {
+    shootGain: side.shootGain ?? 1,
+    maxValue: side.maxValue ?? Number.POSITIVE_INFINITY,
+    shootable,
+  };
 }
