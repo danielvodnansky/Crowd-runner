@@ -24,12 +24,12 @@ body,
   overflow: hidden;
   background: var(--bg);
   color: var(--text);
-  touch-action: none;
 }
 
 #game-root {
   position: absolute;
   inset: 0;
+  touch-action: none;
 }
 
 #game-root canvas {
@@ -81,6 +81,7 @@ body,
   top: 50%;
   transform: translate(-50%, -50%);
   width: min(92vw, 360px);
+  max-height: min(92vh, 720px);
   padding: 22px 18px 18px;
   background: var(--panel);
   border: 1px solid rgba(255, 255, 255, 0.12);
@@ -88,29 +89,58 @@ body,
   z-index: 10;
   text-align: center;
   backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+#menu.ui-panel {
+  /* Keep header/sensitivity visible; levels scroll inside */
+  max-height: calc(100dvh - 24px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
 }
 
 .ui-panel h1 {
   margin: 0 0 6px;
   font-size: 28px;
   letter-spacing: 0.02em;
+  flex-shrink: 0;
 }
 
 .ui-panel h2 {
   margin: 0 0 8px;
   font-size: 24px;
+  flex-shrink: 0;
 }
 
 .tagline {
   margin: 0 0 14px;
   color: var(--muted);
   font-size: 13px;
+  flex-shrink: 0;
 }
 
 .level-list {
   display: grid;
   gap: 8px;
   margin-bottom: 14px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  touch-action: pan-y;
+  padding-right: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.35) transparent;
+}
+
+.level-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.level-list::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.35);
+  border-radius: 99px;
 }
 
 .level-list button {
@@ -143,6 +173,7 @@ body,
   font-size: 13px;
   color: var(--muted);
   text-align: left;
+  flex-shrink: 0;
 }
 
 .sens input {
