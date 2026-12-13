@@ -1,4 +1,9 @@
-import { LANE_WIDTH, footprintKills } from './config';
+import {
+  BOSS_DAMAGE_FACTOR,
+  BOSS_ENGAGE_RANGE,
+  LANE_WIDTH,
+  footprintKills,
+} from './config';
 import { formationSlot, visibleCount } from './Formation';
 import { resolveBulletGateHit } from './GateHits';
 import { PlayerSquad } from './PlayerSquad';
@@ -548,8 +553,9 @@ export class Simulation {
           (e.kind === 'boss' && e.alive),
       )
       .filter((e) => {
-        // Let charging hordes get closer before math-DPS melts them
-        const maxR = e.kind === 'horde' ? 12 : 38;
+        // Hordes & bosses only melt in close engagement — not from half a lane away.
+        const maxR =
+          e.kind === 'horde' ? 12 : e.kind === 'boss' ? BOSS_ENGAGE_RANGE : 22;
         return e.z >= this.squad.z - 0.5 && e.z <= this.squad.z + maxR;
       })
       .sort((a, b) => a.z - b.z);
@@ -564,9 +570,11 @@ export class Simulation {
       } else if (t.kind === 'horde') {
         remaining = this.damageHorde(t, remaining);
       } else if (t.kind === 'boss') {
-        const deal = Math.min(t.hp, remaining);
+        // Bosses soak — full army DPS would delete them in one volley.
+        const soak = remaining * BOSS_DAMAGE_FACTOR;
+        const deal = Math.min(t.hp, soak);
         t.hp -= deal;
-        remaining -= deal;
+        remaining -= deal / Math.max(0.05, BOSS_DAMAGE_FACTOR);
         this.events.push({ type: 'boss_hit', payload: { dmg: deal } });
         if (t.hp <= 0) this.killBoss(t);
       }
