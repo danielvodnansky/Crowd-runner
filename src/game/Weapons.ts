@@ -1,0 +1,93 @@
+export type WeaponId =
+  | 'pistol'
+  | 'smg'
+  | 'assault_rifle'
+  | 'shotgun'
+  | 'laser';
+
+export interface WeaponDef {
+  id: WeaponId;
+  name: string;
+  damage: number;
+  fireRate: number; // shots / sec baseline (scaled in visuals)
+  spread: number;
+  meleeMul: number;
+  tracerColor: number;
+  tracerScale: number;
+  projectileSpeed: number;
+}
+
+export const WEAPONS: Record<WeaponId, WeaponDef> = {
+  pistol: {
+    id: 'pistol',
+    name: 'Pistol',
+    damage: 14,
+    fireRate: 1.0,
+    spread: 0.08,
+    meleeMul: 1.0,
+    tracerColor: 0xffd24a,
+    tracerScale: 1.0,
+    projectileSpeed: 42,
+  },
+  smg: {
+    id: 'smg',
+    name: 'SMG',
+    damage: 11,
+    fireRate: 2.4,
+    spread: 0.14,
+    meleeMul: 1.1,
+    tracerColor: 0xffee66,
+    tracerScale: 0.85,
+    projectileSpeed: 48,
+  },
+  assault_rifle: {
+    id: 'assault_rifle',
+    name: 'Assault Rifle',
+    damage: 32,
+    fireRate: 1.35,
+    spread: 0.06,
+    meleeMul: 1.25,
+    tracerColor: 0xffaa33,
+    tracerScale: 1.35,
+    projectileSpeed: 55,
+  },
+  shotgun: {
+    id: 'shotgun',
+    name: 'Shotgun',
+    damage: 48,
+    fireRate: 0.85,
+    spread: 0.32,
+    meleeMul: 1.45,
+    tracerColor: 0xff8844,
+    tracerScale: 1.5,
+    projectileSpeed: 38,
+  },
+  laser: {
+    id: 'laser',
+    name: 'Laser',
+    damage: 22,
+    fireRate: 4.2,
+    spread: 0.04,
+    meleeMul: 1.6,
+    tracerColor: 0x66ffff,
+    tracerScale: 1.1,
+    projectileSpeed: 70,
+  },
+};
+
+export const WEAPON_ORDER: WeaponId[] = [
+  'pistol',
+  'smg',
+  'assault_rifle',
+  'shotgun',
+  'laser',
+];
+
+export function getWeapon(id: WeaponId | string): WeaponDef {
+  return WEAPONS[id as WeaponId] ?? WEAPONS.pistol;
+}
+
+export function armyDps(unitCount: number, weaponId: WeaponId | string): number {
+  const w = getWeapon(weaponId);
+  return Math.max(1, unitCount) * w.damage * w.fireRate;
+}

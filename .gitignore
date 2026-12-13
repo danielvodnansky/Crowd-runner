@@ -1,0 +1,30 @@
+# Dependencies & build
+node_modules/
+dist/
+.DS_Store
+*.local
+.env
+.env.*
+
+# Editor
+.idea/
+.vscode/
+
+# Android / Capacitor build outputs & secrets
+android/.gradle/
+android/app/build/
+android/build/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/keystore/
+android/.idea/
+*.jks
+*.keystore
+*.apk
+crowd-runner.apk
+
+# Logs
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*

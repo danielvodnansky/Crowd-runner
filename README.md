@@ -1,14 +1,29 @@
 # Crowd Runner
 
-Hypercasual 3D hra — ovládej dav, sbírej brány a bojuj s nepřáteli.
+Hypercasual 3D hra — ovládej dav, sbírej brány a bojuj s nepřáteli (Vite + TypeScript + Three.js).
 
 ## Hrát online
 
 **https://danielvodnansky.github.io/Crowd-runner/**
 
-Otevři odkaz v mobilním prohlížeči (nebo desktopu). Ovládání: přetažením doleva/doprava.
+Otevři v mobilním prohlížeči. Ovládání: přetažením doleva/doprava.
 
-## Repo
+## Spuštění lokálně
 
-Statický build je ve složce `public/` a nasazuje se přes GitHub Actions → GitHub Pages.
-Až přibude zdrojový kód (Vite + TypeScript + Three.js), stejný workflow automaticky spustí `npm ci && npm run build` a nasadí `dist` (Vite `base: './'`).
+```bash
+npm ci
+npm run dev
+```
+
+Balance check: `npm run balance`
+
+## Build
+
+```bash
+npm run build
+npm run preview
+```
+
+Vite používá `base: './'` kvůli GitHub Pages podcestě `/Crowd-runner/`. Nasazení: GitHub Actions → Pages (`dist`).
+
+Android APK: `npm run android:apk` (vyžaduje Android SDK / Java).

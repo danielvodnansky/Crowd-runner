@@ -1,0 +1,245 @@
+:root {
+  --bg: #0e1420;
+  --panel: rgba(12, 18, 28, 0.88);
+  --text: #f2f5ff;
+  --muted: #9aa6c2;
+  --accent: #3d7dff;
+  --good: #3dcc7a;
+  --warn: #ffd24a;
+  font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+  user-select: none;
+}
+
+html,
+body,
+#app {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  touch-action: none;
+}
+
+#game-root {
+  position: absolute;
+  inset: 0;
+}
+
+#game-root canvas {
+  display: block;
+  width: 100% !important;
+  height: 100% !important;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.hud {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  padding: calc(10px + env(safe-area-inset-top)) 14px 0;
+  pointer-events: none;
+  z-index: 5;
+}
+
+.hud-top {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+  font-size: 14px;
+  text-shadow: 0 1px 2px #000;
+}
+
+.progress-track {
+  margin-top: 8px;
+  height: 6px;
+  border-radius: 99px;
+  background: rgba(255, 255, 255, 0.18);
+  overflow: hidden;
+}
+
+#hud-progress {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, var(--accent), var(--good));
+}
+
+.ui-panel {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(92vw, 360px);
+  padding: 22px 18px 18px;
+  background: var(--panel);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 16px;
+  z-index: 10;
+  text-align: center;
+  backdrop-filter: blur(8px);
+}
+
+.ui-panel h1 {
+  margin: 0 0 6px;
+  font-size: 28px;
+  letter-spacing: 0.02em;
+}
+
+.ui-panel h2 {
+  margin: 0 0 8px;
+  font-size: 24px;
+}
+
+.tagline {
+  margin: 0 0 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.level-list {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.level-list button {
+  width: 100%;
+  text-align: left;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.level-list button:disabled {
+  opacity: 0.4;
+}
+
+.level-list button .meta {
+  display: block;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.sens {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--muted);
+  text-align: left;
+}
+
+.sens input {
+  width: 100%;
+}
+
+.sens small {
+  font-size: 11px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+  margin-top: 12px;
+}
+
+button {
+  cursor: pointer;
+  border: none;
+  border-radius: 12px;
+  padding: 12px 16px;
+  font-weight: 700;
+  font-size: 14px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--text);
+}
+
+button.primary {
+  background: var(--accent);
+}
+
+.hint {
+  position: absolute;
+  left: 50%;
+  bottom: calc(28px + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 6;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(0, 0, 0, 0.45);
+  font-size: 13px;
+  pointer-events: none;
+}
+
+.world-labels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  overflow: hidden;
+}
+
+.world-label {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  font-weight: 800;
+  font-size: 18px;
+  text-shadow: 0 2px 0 #000, 0 0 6px #000;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.squad-label {
+  font-size: 26px;
+  color: #9ec1ff;
+}
+
+.gate-l {
+  color: #7eb6ff;
+  margin-right: 28px;
+}
+.gate-r {
+  color: #7dffb0;
+  margin-left: 28px;
+}
+
+.boss-name {
+  font-size: 12px;
+  color: #ffccaa;
+}
+.boss-bar {
+  width: 88px;
+  height: 7px;
+  background: rgba(0, 0, 0, 0.5);
+  border-radius: 4px;
+  overflow: hidden;
+  margin: 2px auto;
+}
+.boss-bar i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #ff3355, #ffaa33);
+}
+
+.float-text {
+  font-size: 20px;
+  animation: none;
+}

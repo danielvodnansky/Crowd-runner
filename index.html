@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="cs">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <title>Crowd Runner</title>
+    <link rel="stylesheet" href="/src/styles.css" />
+  </head>
+  <body>
+    <div id="app">
+      <div id="game-root"></div>
+
+      <div id="hud" class="hud hidden">
+        <div class="hud-top">
+          <div id="hud-level">L1</div>
+          <div id="hud-weapon">Pistol</div>
+          <div id="hud-dps">DPS 0</div>
+        </div>
+        <div class="progress-track"><div id="hud-progress"></div></div>
+      </div>
+
+      <div id="menu" class="ui-panel">
+        <h1>Crowd Runner</h1>
+        <p class="tagline">Most / koridor · násob dav · střílej · přežij</p>
+        <div id="level-list" class="level-list"></div>
+        <label class="sens">
+          Citlivost
+          <input id="sens-slider" type="range" min="0.7" max="1.45" step="0.05" value="1" />
+          <span id="sens-val">1.00</span>
+          <small>1.0 = celá trať ~65 % swipe</small>
+        </label>
+      </div>
+
+      <div id="overlay" class="ui-panel hidden">
+        <h2 id="overlay-title">Výhra</h2>
+        <p id="overlay-msg"></p>
+        <div class="row">
+          <button id="btn-restart" type="button">Znovu</button>
+          <button id="btn-next" type="button" class="primary">Další</button>
+          <button id="btn-menu" type="button">Menu</button>
+        </div>
+      </div>
+
+      <div id="hint" class="hint hidden">Přetáhni doleva / doprava</div>
+    </div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
