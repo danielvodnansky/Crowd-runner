@@ -119,8 +119,7 @@ export const LEVELS: LevelDef[] = [
       { type: 'gate_pair', z: 32, left: mul(2), right: add(8) },
       { type: 'weapon_target', z: 48, x: 0, hp: 70, weaponId: 'smg' },
       // First charge after SMG pickup — visible rush without wiping 5 starters
-      { type: 'zombie_horde', z: 58, x: 0, count: 22, hpPerZombie: 6, moveSpeed: 4.6, mix: 'mixed' },
-      { type: 'zombie_horde', z: 62, x: 0, count: 28, hpPerZombie: 8, moveSpeed: 4.8, mix: 'mixed' },
+      { type: 'zombie_horde', z: 60, x: 0, count: 26, hpPerZombie: 7, moveSpeed: 4.8, mix: 'mixed' },
       { type: 'gate_pair', z: 78, left: add(10), right: add(5) },
       { type: 'static_hazard', z: 92, x: -3, width: 2, subtype: 'spikes' },
       { type: 'zombie_horde', z: 108, x: 1.5, count: 36, hpPerZombie: 8, moveSpeed: 5.5, mix: 'mixed' },
