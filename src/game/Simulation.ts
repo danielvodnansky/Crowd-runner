@@ -133,6 +133,10 @@ export interface RuntimeBoss {
   attackCd: number;
   slamX: number | null;
   contactCd: number;
+  /** Stable anim seed 0..1 */
+  phase: number;
+  /** 0 idle → 1 winding up a slam */
+  windup: number;
 }
 
 export type RuntimeEntity =
@@ -291,9 +295,9 @@ export class Simulation {
             type = r === 0 ? 'tank' : r <= 2 ? 'runner' : 'normal';
           }
           const st = zombieStats(type, e.hpPerZombie, e.moveSpeed);
-          const packR = 2.4 + Math.min(3.2, Math.sqrt(n) * 0.06);
+          const packR = 2.6 + Math.min(4.2, Math.sqrt(n) * 0.09);
           const slot = formationSlot(i, n, e.x, e.z, packR);
-          const depth = ((i * 13) % 11) * 0.42;
+          const depth = ((i * 13) % 13) * 0.48;
           zombies.push({
             id: uid(),
             x: slot.x,
@@ -322,12 +326,13 @@ export class Simulation {
           zombies,
         };
       }
-      case 'boss':
+      case 'boss': {
+        const id = uid();
         return {
           kind: 'boss',
-          id: uid(),
+          id,
           z: e.z,
-          x: 0,
+          x: ((id * 17) % 7) - 3,
           name: e.name,
           hp: e.hp,
           maxHp: e.hp,
@@ -339,7 +344,10 @@ export class Simulation {
           attackCd: 2.2,
           slamX: null,
           contactCd: 0,
+          phase: (id % 97) / 97,
+          windup: 0,
         };
+      }
     }
   }
 
@@ -422,10 +430,24 @@ export class Simulation {
       e.attackCd -= dt;
       e.contactCd = Math.max(0, e.contactCd - dt);
       const dist = e.z - this.squad.z;
+
+      // Stalk / threaten: pace and drift toward the squad when in view
+      if (dist < 55 && dist > -2) {
+        const pace =
+          Math.sin(this.time * (e.mini ? 2.4 : 1.7) + e.phase * 9) *
+          (e.mini ? 2.1 : 2.8);
+        const chase = (this.squad.x - e.x) * Math.min(1.6, 1.1 * dt * (dist < 22 ? 2.4 : 1.2));
+        e.x += chase + pace * dt;
+        const lim = LANE_WIDTH / 2 - 0.9;
+        e.x = Math.max(-lim, Math.min(lim, e.x));
+      }
+
       if (e.attack && dist < 28 && dist > 4 && e.attackCd <= 0) {
         e.slamX = this.squad.x;
+        e.windup = 1;
         e.attackCd = e.attack === 'slam' ? 2.8 : 3.2;
       }
+      if (e.windup > 0) e.windup = Math.max(0, e.windup - dt * 1.35);
       if (e.slamX !== null && dist < 10 && dist > 0) {
         if (Math.abs(this.squad.x - e.slamX) < 1.8 + this.squad.radius * 0.3) {
           const kills = footprintKills(this.squad.unitCount, this.squad.radius, 1.6, false);
@@ -434,6 +456,7 @@ export class Simulation {
           this.events.push({ type: 'unit_loss', payload: { n: kills, reason: 'boss_attack' } });
         }
         e.slamX = null;
+        e.windup = 0;
       }
     }
     this.updateBossHoldFlags();
