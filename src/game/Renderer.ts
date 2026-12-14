@@ -6,6 +6,8 @@ import type { SimSnapshot, RuntimeEntity, RuntimeGateSide } from './Simulation';
 
 const MAX_ZOMBIES = 420;
 const MAX_BULLETS = 200;
+/** Keep all scenery outside the flat runway (+ rails). */
+const TRACK_CLEAR_X = LANE_WIDTH / 2 + 1.35;
 
 type PartMeshes = {
   body: THREE.InstancedMesh;
@@ -14,6 +16,177 @@ type PartMeshes = {
   legL: THREE.InstancedMesh;
   legR: THREE.InstancedMesh;
 };
+
+function makeCanvasTex(
+  w: number,
+  h: number,
+  paint: (ctx: CanvasRenderingContext2D, w: number, h: number) => void,
+  repeatX = 1,
+  repeatY = 1,
+): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d')!;
+  paint(ctx, w, h);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(repeatX, repeatY);
+  tex.anisotropy = 4;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function noiseHash(x: number, y: number): number {
+  const n = Math.sin(x * 127.1 + y * 311.7) * 43758.5453;
+  return n - Math.floor(n);
+}
+
+function makeSkyTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(512, 512, (ctx, w, h) => {
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#3a5f8a');
+    grad.addColorStop(0.28, '#6a9bc4');
+    grad.addColorStop(0.55, '#a8c6de');
+    grad.addColorStop(0.78, '#d4c4a8');
+    grad.addColorStop(1, '#8a7358');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Soft cloud blotches (upper sky)
+    for (let i = 0; i < 48; i++) {
+      const cx = noiseHash(i, 1) * w;
+      const cy = noiseHash(i, 2) * h * 0.55;
+      const r = 28 + noiseHash(i, 3) * 70;
+      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
+      const a = 0.08 + noiseHash(i, 4) * 0.14;
+      g.addColorStop(0, `rgba(255,255,255,${a})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+    }
+    // Subtle grain so it isn't a plastic gradient
+    const img = ctx.getImageData(0, 0, w, h);
+    for (let p = 0; p < img.data.length; p += 4) {
+      const n = (noiseHash(p * 0.01, p * 0.02) - 0.5) * 10;
+      img.data[p] = Math.max(0, Math.min(255, img.data[p] + n));
+      img.data[p + 1] = Math.max(0, Math.min(255, img.data[p + 1] + n));
+      img.data[p + 2] = Math.max(0, Math.min(255, img.data[p + 2] + n * 0.7));
+    }
+    ctx.putImageData(img, 0, 0);
+  });
+}
+
+function makeGrassTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#5f8a45';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 900; i++) {
+        const x = noiseHash(i, 11) * w;
+        const y = noiseHash(i, 12) * h;
+        const shade = 70 + Math.floor(noiseHash(i, 13) * 70);
+        ctx.fillStyle = `rgb(${shade * 0.55},${shade},${shade * 0.35})`;
+        ctx.fillRect(x, y, 1 + (i % 3), 2 + (i % 4));
+      }
+      // Dirt patches
+      for (let i = 0; i < 18; i++) {
+        const x = noiseHash(i, 21) * w;
+        const y = noiseHash(i, 22) * h;
+        const r = 6 + noiseHash(i, 23) * 14;
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, 'rgba(110,90,55,0.45)');
+        g.addColorStop(1, 'rgba(110,90,55,0)');
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    },
+    8,
+    40,
+  );
+}
+
+function makeDirtTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    128,
+    128,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#6a5a48';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 1100; i++) {
+        const x = noiseHash(i, 31) * w;
+        const y = noiseHash(i, 32) * h;
+        const v = 80 + Math.floor(noiseHash(i, 33) * 60);
+        ctx.fillStyle = `rgb(${v},${v * 0.82},${v * 0.62})`;
+        ctx.fillRect(x, y, 1 + (i % 2), 1 + (i % 3));
+      }
+      for (let i = 0; i < 20; i++) {
+        ctx.strokeStyle = `rgba(40,30,20,${0.08 + noiseHash(i, 34) * 0.12})`;
+        ctx.beginPath();
+        ctx.moveTo(noiseHash(i, 35) * w, noiseHash(i, 36) * h);
+        ctx.lineTo(noiseHash(i, 37) * w, noiseHash(i, 38) * h);
+        ctx.stroke();
+      }
+    },
+    6,
+    30,
+  );
+}
+
+function makeRockTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    96,
+    96,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#6e6860';
+      ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 700; i++) {
+        const x = noiseHash(i, 41) * w;
+        const y = noiseHash(i, 42) * h;
+        const v = 90 + Math.floor(noiseHash(i, 43) * 70);
+        ctx.fillStyle = `rgb(${v},${v * 0.95},${v * 0.88})`;
+        ctx.fillRect(x, y, 2, 2);
+      }
+    },
+    2,
+    2,
+  );
+}
+
+function makeStoneWallTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(
+    128,
+    64,
+    (ctx, w, h) => {
+      ctx.fillStyle = '#8a7a65';
+      ctx.fillRect(0, 0, w, h);
+      const rows = 4;
+      const cols = 6;
+      const bh = h / rows;
+      const bw = w / cols;
+      for (let r = 0; r < rows; r++) {
+        const off = (r % 2) * (bw * 0.5);
+        for (let c = -1; c <= cols; c++) {
+          const x = c * bw + off;
+          const y = r * bh;
+          const v = 120 + Math.floor(noiseHash(r * 17 + c, 51) * 40);
+          ctx.fillStyle = `rgb(${v},${v * 0.9},${v * 0.75})`;
+          ctx.fillRect(x + 1, y + 1, bw - 2, bh - 2);
+          ctx.strokeStyle = 'rgba(40,30,22,0.35)';
+          ctx.strokeRect(x + 1, y + 1, bw - 2, bh - 2);
+        }
+      }
+    },
+    1,
+    40,
+  );
+}
 
 export class Renderer {
   readonly renderer: THREE.WebGLRenderer;
@@ -102,151 +275,184 @@ export class Renderer {
   };
 
   private buildEnvironment() {
-    // Soft gradient sky dome (not a flat fill)
-    const skyCanvas = document.createElement('canvas');
-    skyCanvas.width = 4;
-    skyCanvas.height = 256;
-    const ctx = skyCanvas.getContext('2d')!;
-    const grad = ctx.createLinearGradient(0, 0, 0, 256);
-    grad.addColorStop(0, '#6a8eb8');
-    grad.addColorStop(0.45, '#9bb8d4');
-    grad.addColorStop(0.72, '#c4b39a');
-    grad.addColorStop(1, '#5a4a3a');
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, 4, 256);
-    const skyTex = new THREE.CanvasTexture(skyCanvas);
-    skyTex.colorSpace = THREE.SRGBColorSpace;
+    const skyTex = makeSkyTexture();
+    skyTex.wrapS = THREE.ClampToEdgeWrapping;
+    skyTex.wrapT = THREE.ClampToEdgeWrapping;
+    skyTex.repeat.set(1, 1);
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(160, 24, 16),
+      new THREE.SphereGeometry(160, 32, 20),
       new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false }),
     );
     sky.name = 'skyDome';
     this.scene.add(sky);
 
-    // Soft far hills / ridges (rounded mounds, not sharp cones)
+    const grassTex = makeGrassTexture();
+    const dirtTex = makeDirtTexture();
+    const rockTex = makeRockTexture();
+    const stoneTex = makeStoneWallTexture();
+
+    // Far hills — kept well outside the runway (inner edge ≥ TRACK_CLEAR_X + 2)
     const hillMat = new THREE.MeshStandardMaterial({
-      color: 0x5a6a58,
+      map: dirtTex.clone(),
+      color: 0x6a7a62,
       roughness: 1,
     });
+    hillMat.map!.repeat.set(3, 2);
     const farHillMat = new THREE.MeshStandardMaterial({
-      color: 0x4a5a62,
+      map: rockTex.clone(),
+      color: 0x5a6a72,
       roughness: 1,
     });
+    farHillMat.map!.repeat.set(2, 2);
     for (let i = 0; i < 16; i++) {
       const z = i * 24 - 16;
       for (const side of [-1, 1]) {
+        const radius = 7 + (i % 3) * 2;
+        const sx = 1.35 + (i % 3) * 0.15;
+        // Place center so the scaled sphere never reaches the track
+        const minCenter = TRACK_CLEAR_X + 3.5 + radius * sx;
+        const centerX = side * (minCenter + (i % 4) * 2.5);
         const hill = new THREE.Mesh(
-          new THREE.SphereGeometry(8 + (i % 3) * 2.5, 10, 8),
+          new THREE.SphereGeometry(radius, 12, 9),
           i % 2 === 0 ? hillMat : farHillMat,
         );
-        hill.position.set(side * (20 + (i % 4) * 2.2), -2.2, z);
-        hill.scale.set(1.6 + (i % 3) * 0.25, 0.45 + (i % 2) * 0.12, 2.4);
+        hill.position.set(centerX, -radius * 0.55, z);
+        hill.scale.set(sx, 0.42 + (i % 2) * 0.1, 2.1);
         this.scene.add(hill);
       }
     }
 
-    // Outer berms beyond the rails
-    const bermMat = new THREE.MeshStandardMaterial({ color: 0x5c5346, roughness: 0.95 });
+    // Outer berms — start just outside the rails, never under the deck
+    const bermMat = new THREE.MeshStandardMaterial({
+      map: dirtTex,
+      color: 0xc4b49a,
+      roughness: 0.95,
+    });
+    const bermWidth = 12;
+    const bermInner = TRACK_CLEAR_X + 0.15;
     for (const side of [-1, 1]) {
-      const berm = new THREE.Mesh(new THREE.BoxGeometry(14, 0.5, 520), bermMat);
-      berm.position.set(side * (LANE_WIDTH / 2 + 8), -0.35, 120);
+      const berm = new THREE.Mesh(new THREE.BoxGeometry(bermWidth, 0.45, 520), bermMat);
+      berm.position.set(side * (bermInner + bermWidth / 2), -0.42, 120);
       berm.receiveShadow = true;
       this.scene.add(berm);
     }
 
-    // Bridge deck with plank stripes
+    // Flat runway deck (raised above berms so terrain never clips through)
     this.trackMat = new THREE.MeshStandardMaterial({
-      color: 0x6b8f4e,
+      map: grassTex,
+      color: 0xffffff,
       roughness: 0.92,
       metalness: 0.04,
     });
-    const track = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH, 0.35, 500), this.trackMat);
-    track.position.set(0, -0.18, 120);
+    const track = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH, 0.4, 500), this.trackMat);
+    track.position.set(0, -0.15, 120);
     track.receiveShadow = true;
     this.scene.add(track);
 
-    const plankMat = new THREE.MeshStandardMaterial({ color: 0x5a7a42, roughness: 0.95 });
+    const plankMat = new THREE.MeshStandardMaterial({
+      map: grassTex.clone(),
+      color: 0xd8e8c0,
+      roughness: 0.95,
+    });
+    plankMat.map!.repeat.set(6, 0.4);
     for (let i = 0; i < 60; i++) {
-      const plank = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH - 0.4, 0.04, 0.55), plankMat);
-      plank.position.set(0, 0.02, i * 8);
+      const plank = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH - 0.5, 0.04, 0.5), plankMat);
+      plank.position.set(0, 0.06, i * 8);
       plank.receiveShadow = true;
       this.scene.add(plank);
     }
 
-    // Side walls / rails
-    const wallMat = new THREE.MeshStandardMaterial({ color: 0x8a7a65, roughness: 0.85, metalness: 0.1 });
+    // Side walls / rails on the deck edges
+    const wallMat = new THREE.MeshStandardMaterial({
+      map: stoneTex,
+      color: 0xffffff,
+      roughness: 0.85,
+      metalness: 0.08,
+    });
     const railMat = new THREE.MeshStandardMaterial({ color: 0xc4b89a, metalness: 0.35, roughness: 0.45 });
     for (const side of [-1, 1]) {
       const wall = new THREE.Mesh(new THREE.BoxGeometry(0.55, 1.4, 500), wallMat);
-      wall.position.set(side * (LANE_WIDTH / 2 + 0.35), 0.5, 120);
+      wall.position.set(side * (LANE_WIDTH / 2 + 0.28), 0.5, 120);
       wall.castShadow = true;
       wall.receiveShadow = true;
       this.scene.add(wall);
       const rail = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 500), railMat);
-      rail.position.set(side * (LANE_WIDTH / 2 + 0.12), 1.15, 120);
+      rail.position.set(side * (LANE_WIDTH / 2 + 0.08), 1.15, 120);
       this.scene.add(rail);
     }
 
-    // Scenery props along the corridor
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x6a6258, roughness: 0.92, flatShading: true });
+    // Scenery props — all outside TRACK_CLEAR_X
+    const rockMat = new THREE.MeshStandardMaterial({
+      map: rockTex,
+      color: 0xb0a898,
+      roughness: 0.92,
+      flatShading: true,
+    });
     const trunkMat = new THREE.MeshStandardMaterial({ color: 0x3a2a1c, roughness: 0.9 });
-    const ruinMat = new THREE.MeshStandardMaterial({ color: 0x7a7068, roughness: 0.85, metalness: 0.05 });
-    const bushMat = new THREE.MeshStandardMaterial({ color: 0x3d5a38, roughness: 1, flatShading: true });
+    const ruinMat = new THREE.MeshStandardMaterial({
+      map: stoneTex.clone(),
+      color: 0xc8c0b4,
+      roughness: 0.85,
+      metalness: 0.05,
+    });
+    ruinMat.map!.repeat.set(1, 2);
+    const bushMat = new THREE.MeshStandardMaterial({
+      map: grassTex.clone(),
+      color: 0x6a9a55,
+      roughness: 1,
+      flatShading: true,
+    });
+    bushMat.map!.repeat.set(1, 1);
     for (let i = 0; i < 48; i++) {
       const z = i * 9.5 + 4;
       for (const side of [-1, 1]) {
-        const baseX = side * (LANE_WIDTH / 2 + 2.4 + (i % 4) * 1.1);
-        // Rocks
-        const rock = new THREE.Mesh(
-          new THREE.DodecahedronGeometry(0.45 + (i % 3) * 0.22, 0),
-          rockMat,
-        );
-        rock.position.set(baseX + side * 0.4, 0.25, z);
+        const baseX = side * (TRACK_CLEAR_X + 1.8 + (i % 4) * 1.15);
+        const rockR = 0.4 + (i % 3) * 0.18;
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(rockR, 0), rockMat);
+        rock.position.set(baseX + side * 0.35, rockR * 0.45, z);
         rock.rotation.set(i * 0.3, i * 0.5, 0.2);
         rock.castShadow = true;
         this.scene.add(rock);
 
         if (i % 2 === 0) {
-          // Dead tree
           const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.16, 2.4, 5), trunkMat);
-          trunk.position.set(baseX + side * 1.6, 1.1, z + 2.2);
+          trunk.position.set(baseX + side * 1.5, 1.1, z + 2.2);
           trunk.rotation.z = side * 0.12;
           trunk.castShadow = true;
           this.scene.add(trunk);
           const limb = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.08, 1.2, 4), trunkMat);
-          limb.position.set(baseX + side * 1.9, 2.0, z + 2.2);
+          limb.position.set(baseX + side * 1.8, 2.0, z + 2.2);
           limb.rotation.z = side * 1.1;
           this.scene.add(limb);
         }
         if (i % 3 === 0) {
-          // Ruined post
           const post = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.6 + (i % 2), 0.35), ruinMat);
-          post.position.set(baseX + side * 2.8, 0.8, z - 1.5);
+          post.position.set(baseX + side * 2.6, 0.8, z - 1.5);
           post.rotation.y = i * 0.4;
           post.castShadow = true;
           this.scene.add(post);
         }
         if (i % 4 === 1) {
-          const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.55, 0), bushMat);
-          bush.position.set(baseX + side * 0.9, 0.35, z + 4);
-          bush.scale.set(1.2, 0.7, 1);
+          const bush = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 0), bushMat);
+          bush.position.set(baseX + side * 0.85, 0.32, z + 4);
+          bush.scale.set(1.15, 0.65, 1);
           this.scene.add(bush);
         }
       }
     }
 
-    // Low haze band near horizon
+    // Horizon haze — high and far, not over the deck
     const haze = new THREE.Mesh(
-      new THREE.PlaneGeometry(220, 40),
+      new THREE.PlaneGeometry(240, 36),
       new THREE.MeshBasicMaterial({
         color: 0xc8b8a0,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.18,
         depthWrite: false,
       }),
     );
-    haze.position.set(0, 4, 90);
-    haze.rotation.x = -0.12;
+    haze.position.set(0, 8, 118);
+    haze.rotation.x = -0.08;
     this.scene.add(haze);
 
     // Finish arch
@@ -328,13 +534,14 @@ export class Renderer {
 
   setTheme(sky: number, ground: number) {
     this.themeSky = sky;
-    // Keep a soft fog tint; sky dome carries the real backdrop
-    this.scene.background = new THREE.Color(sky).lerp(new THREE.Color(0x1a1520), 0.12);
+    // Soft fog + tinted sky dome; grass texture keeps runway detail
+    this.scene.background = new THREE.Color(sky).lerp(new THREE.Color(0x1a1520), 0.1);
     if (this.scene.fog) (this.scene.fog as THREE.Fog).color.set(sky);
     this.trackMat.color.set(ground);
     const dome = this.scene.getObjectByName('skyDome') as THREE.Mesh | undefined;
     if (dome && dome.material instanceof THREE.MeshBasicMaterial) {
-      dome.material.color.set(sky);
+      // Mild tint so level themes still read without wiping cloud texture
+      dome.material.color.set(new THREE.Color(sky).lerp(new THREE.Color(0xffffff), 0.35));
     }
   }
 
