@@ -8,7 +8,7 @@ function hash01(n: number): number {
 
 /**
  * Tight irregular houf — clustered enough to fit through a gate,
- * with small independent wander so it isn't a drill formation.
+ * with independent micro-wander so it reads as a living crowd.
  */
 export function formationSlot(
   index: number,
@@ -22,15 +22,20 @@ export function formationSlot(
   const i = ((index % n) + n) % n;
   const golden = i * 2.399963229728653;
   const ring = Math.sqrt((i + 0.18) / n);
-  const rad = radius * (0.18 + ring * 0.82);
-  const jx = (hash01(i * 3.1) - 0.5) * radius * 0.22;
-  const jz = (hash01(i * 5.7 + 1) - 0.5) * radius * 0.28;
+  const rad = radius * (0.16 + ring * 0.84);
+  const jx = (hash01(i * 3.1) - 0.5) * radius * 0.34;
+  const jz = (hash01(i * 5.7 + 1) - 0.5) * radius * 0.4;
   const phase = hash01(i * 9.13);
-  const wx = Math.sin(time * (1.1 + phase * 1.7) + i * 0.73) * radius * 0.05;
-  const wz = Math.cos(time * (0.9 + phase * 1.3) + i * 1.11) * radius * 0.07;
+  // Slight per-soldier drift — not a drill cadence
+  const wx =
+    Math.sin(time * (1.35 + phase * 2.1) + i * 0.73) * radius * 0.09 +
+    Math.sin(time * (2.4 + phase * 1.2) + i * 1.91) * radius * 0.035;
+  const wz =
+    Math.cos(time * (1.05 + phase * 1.8) + i * 1.11) * radius * 0.11 +
+    Math.cos(time * (2.1 + phase * 0.9) + i * 0.47) * radius * 0.04;
   return {
     x: cx + Math.cos(golden) * rad + jx + wx,
-    z: cz + Math.sin(golden) * rad * 0.55 + jz + wz,
+    z: cz + Math.sin(golden) * rad * 0.58 + jz + wz,
     phase,
   };
 }
