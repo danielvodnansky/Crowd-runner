@@ -85,7 +85,7 @@ function chooseGate(units, left, right, weaponId, gap, speed, profile) {
 
 function simulate(level, profileName) {
   const profile = PROFILES[profileName];
-  const speed = level.baseSpeed;
+  const speed = level.baseSpeed * 0.9;
   let units = level.startingUnits;
   let weapon = level.startingWeapon;
   let z = 0;
