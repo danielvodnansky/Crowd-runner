@@ -15,6 +15,9 @@ type PartMeshes = {
   gun: THREE.InstancedMesh;
   legL: THREE.InstancedMesh;
   legR: THREE.InstancedMesh;
+  armL: THREE.InstancedMesh;
+  armR: THREE.InstancedMesh;
+  helm: THREE.InstancedMesh;
 };
 
 function makeCanvasTex(
@@ -45,27 +48,37 @@ function noiseHash(x: number, y: number): number {
 }
 
 function makeSkyTexture(): THREE.CanvasTexture {
-  return makeCanvasTex(512, 512, (ctx, w, h) => {
+  return makeCanvasTex(1024, 512, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, 0, h);
-    grad.addColorStop(0, '#3a5f8a');
-    grad.addColorStop(0.28, '#6a9bc4');
-    grad.addColorStop(0.55, '#a8c6de');
-    grad.addColorStop(0.78, '#d4c4a8');
-    grad.addColorStop(1, '#8a7358');
+    grad.addColorStop(0, '#163e72');
+    grad.addColorStop(0.28, '#3d7eb0');
+    grad.addColorStop(0.55, '#8eb9d6');
+    grad.addColorStop(0.76, '#f0d7b0');
+    grad.addColorStop(1, '#d7c4a4');
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, w, h);
 
-    // Soft cloud blotches (upper sky)
-    for (let i = 0; i < 48; i++) {
+    // Sun disk
+    const sun = ctx.createRadialGradient(w * 0.72, h * 0.28, 4, w * 0.72, h * 0.28, 70);
+    sun.addColorStop(0, 'rgba(255,248,220,0.95)');
+    sun.addColorStop(0.35, 'rgba(255,220,150,0.35)');
+    sun.addColorStop(1, 'rgba(255,220,150,0)');
+    ctx.fillStyle = sun;
+    ctx.fillRect(w * 0.72 - 80, h * 0.28 - 80, 160, 160);
+
+    // Layered clouds
+    for (let i = 0; i < 36; i++) {
       const cx = noiseHash(i, 1) * w;
-      const cy = noiseHash(i, 2) * h * 0.55;
-      const r = 28 + noiseHash(i, 3) * 70;
-      const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, r);
-      const a = 0.08 + noiseHash(i, 4) * 0.14;
-      g.addColorStop(0, `rgba(255,255,255,${a})`);
-      g.addColorStop(1, 'rgba(255,255,255,0)');
-      ctx.fillStyle = g;
-      ctx.fillRect(cx - r, cy - r, r * 2, r * 2);
+      const cy = h * (0.12 + noiseHash(i, 2) * 0.42);
+      const rw = 50 + noiseHash(i, 3) * 120;
+      const rh = 16 + noiseHash(i, 5) * 28;
+      ctx.fillStyle = `rgba(255,255,255,${0.42 + noiseHash(i, 4) * 0.38})`;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, rw, rh, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.ellipse(cx + rw * 0.35, cy + 4, rw * 0.55, rh * 0.8, 0, 0, Math.PI * 2);
+      ctx.fill();
     }
     // Subtle grain so it isn't a plastic gradient
     const img = ctx.getImageData(0, 0, w, h);
@@ -77,6 +90,67 @@ function makeSkyTexture(): THREE.CanvasTexture {
     }
     ctx.putImageData(img, 0, 0);
   });
+}
+
+function makeClothTexture(base: string, stitch: string): THREE.CanvasTexture {
+  return makeCanvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    for (let y = 0; y < h; y += 4) {
+      ctx.fillStyle = stitch;
+      ctx.globalAlpha = 0.18;
+      ctx.fillRect(0, y, w, 1);
+    }
+    ctx.globalAlpha = 1;
+    for (let i = 0; i < 420; i++) {
+      const x = noiseHash(i, 21) * w;
+      const y = noiseHash(i, 22) * h;
+      const shade = 18 + Math.floor(noiseHash(i, 23) * 30);
+      ctx.fillStyle = `rgba(${shade},${shade},${shade},0.22)`;
+      ctx.fillRect(x, y, 1, 2);
+    }
+  }, 2, 2);
+}
+
+function makeSkinTexture(base: string, blotch: string): THREE.CanvasTexture {
+  return makeCanvasTex(96, 96, (ctx, w, h) => {
+    ctx.fillStyle = base;
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 70; i++) {
+      const x = noiseHash(i, 31) * w;
+      const y = noiseHash(i, 32) * h;
+      const r = 3 + noiseHash(i, 33) * 9;
+      ctx.fillStyle = blotch;
+      ctx.globalAlpha = 0.12 + noiseHash(i, 34) * 0.18;
+      ctx.beginPath();
+      ctx.arc(x, y, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  });
+}
+
+function makeBossHideTexture(): THREE.CanvasTexture {
+  return makeCanvasTex(128, 128, (ctx, w, h) => {
+    ctx.fillStyle = '#3a1018';
+    ctx.fillRect(0, 0, w, h);
+    for (let i = 0; i < 80; i++) {
+      ctx.strokeStyle = `rgba(90,20,28,${0.25 + noiseHash(i, 41) * 0.4})`;
+      ctx.lineWidth = 1 + noiseHash(i, 42) * 2;
+      ctx.beginPath();
+      const x = noiseHash(i, 43) * w;
+      const y = noiseHash(i, 44) * h;
+      ctx.moveTo(x, y);
+      ctx.lineTo(x + 8 + noiseHash(i, 45) * 18, y + (noiseHash(i, 46) - 0.5) * 16);
+      ctx.stroke();
+    }
+    for (let i = 0; i < 40; i++) {
+      ctx.fillStyle = `rgba(120,20,30,${0.15 + noiseHash(i, 47) * 0.25})`;
+      ctx.beginPath();
+      ctx.ellipse(noiseHash(i, 48) * w, noiseHash(i, 49) * h, 4, 2, noiseHash(i, 50), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }, 2, 2);
 }
 
 function makeGrassTexture(): THREE.CanvasTexture {
@@ -199,7 +273,13 @@ export class Renderer {
 
   private soldier!: PartMeshes;
   private zombie!: PartMeshes;
+  private soldierHurt = new Float32Array(MAX_VISIBLE_UNITS);
+  private zombieHurt = new Float32Array(MAX_ZOMBIES);
+  private bossHurt = 0;
+  private skyDome: THREE.Mesh | null = null;
+  private backdrop: THREE.Group | null = null;
   private dummy = new THREE.Object3D();
+  private tint = new THREE.Color();
   private squadLabel!: HTMLDivElement;
 
   private entityGroup = new THREE.Group();
@@ -223,10 +303,10 @@ export class Renderer {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     root.appendChild(this.renderer.domElement);
 
-    this.camera = new THREE.PerspectiveCamera(52, root.clientWidth / root.clientHeight, 0.1, 220);
+    this.camera = new THREE.PerspectiveCamera(52, root.clientWidth / root.clientHeight, 0.1, 280);
     this.camera.position.set(0, 10, -9);
 
-    this.scene.fog = new THREE.Fog(this.themeSky, 28, 110);
+    this.scene.fog = new THREE.Fog(this.themeSky, 36, 160);
     this.scene.background = new THREE.Color(this.themeSky);
 
     const hemi = new THREE.HemisphereLight(0xe8f0ff, 0x3a3028, 0.85);
@@ -280,11 +360,14 @@ export class Renderer {
     skyTex.wrapT = THREE.ClampToEdgeWrapping;
     skyTex.repeat.set(1, 1);
     const sky = new THREE.Mesh(
-      new THREE.SphereGeometry(160, 32, 20),
-      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false }),
+      new THREE.SphereGeometry(190, 36, 22),
+      new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false }),
     );
     sky.name = 'skyDome';
+    this.skyDome = sky;
     this.scene.add(sky);
+
+    this.buildDistantBackdrop();
 
     const grassTex = makeGrassTexture();
     const dirtTex = makeDirtTexture();
@@ -441,19 +524,7 @@ export class Renderer {
       }
     }
 
-    // Horizon haze — high and far, not over the deck
-    const haze = new THREE.Mesh(
-      new THREE.PlaneGeometry(240, 36),
-      new THREE.MeshBasicMaterial({
-        color: 0xc8b8a0,
-        transparent: true,
-        opacity: 0.18,
-        depthWrite: false,
-      }),
-    );
-    haze.position.set(0, 8, 118);
-    haze.rotation.x = -0.08;
-    this.scene.add(haze);
+    // Horizon haze sits in the backdrop group so it tracks the camera view
 
     // Finish arch
     const archMat = new THREE.MeshStandardMaterial({
@@ -478,16 +549,99 @@ export class Renderer {
     }
   }
 
+  /** Distant hills, tree line and haze. All of it stays off the flat runway. */
+  private buildDistantBackdrop() {
+    const g = new THREE.Group();
+    g.name = 'distantBackdrop';
+    const rock = makeRockTexture();
+    const farMat = new THREE.MeshStandardMaterial({
+      map: rock,
+      color: 0x6d7d86,
+      roughness: 1,
+      fog: true,
+    });
+    const nearMat = new THREE.MeshStandardMaterial({
+      map: rock.clone(),
+      color: 0x5d6e58,
+      roughness: 1,
+    });
+    for (let i = 0; i < 11; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const peak = new THREE.Mesh(new THREE.ConeGeometry(10 + (i % 4) * 3, 16 + (i % 5) * 3, 7), i % 3 === 0 ? nearMat : farMat);
+      peak.position.set(side * (28 + (i % 5) * 8), 4 + (i % 3), (i % 4) * 6);
+      peak.rotation.y = i * 0.4;
+      g.add(peak);
+      if (i < 6) {
+        const ridge = new THREE.Mesh(new THREE.SphereGeometry(9 + (i % 3) * 2, 8, 6), farMat);
+        ridge.position.set(side * (46 + i * 4), 1.2, 8 + i * 3);
+        ridge.scale.set(1.8, 0.45, 1.1);
+        g.add(ridge);
+      }
+    }
+    // Center skyline stays high and far so the track vanishing point stays open
+    const center = new THREE.Mesh(new THREE.ConeGeometry(18, 22, 8), farMat);
+    center.position.set(-8, 6, 18);
+    g.add(center);
+    const centerR = new THREE.Mesh(new THREE.ConeGeometry(14, 18, 7), nearMat);
+    centerR.position.set(16, 4.5, 22);
+    g.add(centerR);
+
+    const trunkMat = new THREE.MeshStandardMaterial({ color: 0x2c2218, roughness: 0.95 });
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x3f6a38, roughness: 1 });
+    for (let i = 0; i < 18; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const x = side * (18 + (i % 6) * 2.4);
+      const z = -6 + (i % 7) * 3.2;
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.28, 3.2, 5), trunkMat);
+      trunk.position.set(x, 1.4, z);
+      g.add(trunk);
+      const crown = new THREE.Mesh(new THREE.ConeGeometry(1.4, 3.4, 6), leafMat);
+      crown.position.set(x, 3.6, z);
+      g.add(crown);
+    }
+
+    const haze = new THREE.Mesh(
+      new THREE.PlaneGeometry(260, 42),
+      new THREE.MeshBasicMaterial({
+        color: 0xd7c6ae,
+        transparent: true,
+        opacity: 0.28,
+        depthWrite: false,
+        fog: false,
+      }),
+    );
+    haze.position.set(0, 10, 6);
+    haze.rotation.x = -0.06;
+    g.add(haze);
+
+    this.backdrop = g;
+    this.scene.add(g);
+  }
+
   private buildCharacterSet(
     bodyColor: number,
     skinColor: number,
     accent: number,
     withGun: boolean,
   ): PartMeshes {
-    const mk = (geo: THREE.BufferGeometry, color: number, n: number, metal = 0.1) => {
+    const cloth = withGun
+      ? makeClothTexture('#d7e2f4', '#8aa0c4')
+      : makeSkinTexture('#c45a52', '#6a201c');
+    const skin = withGun
+      ? makeSkinTexture('#f0c8a4', '#d8a07a')
+      : makeSkinTexture('#b85a52', '#6e2824');
+    const mk = (
+      geo: THREE.BufferGeometry,
+      color: number,
+      n: number,
+      metal = 0.1,
+      map: THREE.Texture | null = null,
+      rough = 0.62,
+    ) => {
       const mat = new THREE.MeshStandardMaterial({
         color,
-        roughness: 0.55,
+        map,
+        roughness: rough,
         metalness: metal,
       });
       const mesh = new THREE.InstancedMesh(geo, mat, n);
@@ -499,16 +653,41 @@ export class Renderer {
     };
     const n = withGun ? MAX_VISIBLE_UNITS : MAX_ZOMBIES;
     return {
-      body: mk(new THREE.CapsuleGeometry(0.16, 0.28, 3, 6), bodyColor, n),
-      head: mk(new THREE.SphereGeometry(0.13, 6, 6), skinColor, n),
-      gun: mk(
-        new THREE.BoxGeometry(withGun ? 0.08 : 0.05, 0.08, withGun ? 0.42 : 0.2),
-        withGun ? 0x333340 : accent,
+      body: mk(
+        withGun
+          ? new THREE.CapsuleGeometry(0.145, 0.34, 6, 12)
+          : new THREE.CapsuleGeometry(0.155, 0.3, 5, 10),
+        bodyColor,
         n,
-        0.4,
+        0.06,
+        cloth,
+        withGun ? 0.72 : 0.84,
       ),
-      legL: mk(new THREE.CapsuleGeometry(0.06, 0.18, 2, 4), accent, n),
-      legR: mk(new THREE.CapsuleGeometry(0.06, 0.18, 2, 4), accent, n),
+      head: mk(new THREE.SphereGeometry(withGun ? 0.115 : 0.125, 12, 10), 0xffffff, n, 0.02, skin, 0.58),
+      gun: mk(
+        withGun
+          ? new THREE.BoxGeometry(0.07, 0.09, 0.48)
+          : new THREE.CapsuleGeometry(0.035, 0.16, 3, 6),
+        withGun ? 0x2a2e38 : accent,
+        n,
+        withGun ? 0.55 : 0.05,
+        null,
+        withGun ? 0.35 : 0.7,
+      ),
+      legL: mk(new THREE.CapsuleGeometry(0.052, 0.24, 4, 8), accent, n, 0.08, cloth, 0.7),
+      legR: mk(new THREE.CapsuleGeometry(0.052, 0.24, 4, 8), accent, n, 0.08, cloth, 0.7),
+      armL: mk(new THREE.CapsuleGeometry(0.04, 0.22, 4, 8), withGun ? bodyColor : skinColor, n, 0.04, cloth, 0.68),
+      armR: mk(new THREE.CapsuleGeometry(0.04, 0.22, 4, 8), withGun ? bodyColor : skinColor, n, 0.04, cloth, 0.68),
+      helm: mk(
+        withGun
+          ? new THREE.SphereGeometry(0.13, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.62)
+          : new THREE.SphereGeometry(0.09, 8, 6),
+        withGun ? 0x1c2c55 : 0x6a2020,
+        n,
+        withGun ? 0.28 : 0.04,
+        withGun ? cloth : skin,
+        withGun ? 0.4 : 0.8,
+      ),
     };
   }
 
@@ -540,8 +719,8 @@ export class Renderer {
     this.trackMat.color.set(ground);
     const dome = this.scene.getObjectByName('skyDome') as THREE.Mesh | undefined;
     if (dome && dome.material instanceof THREE.MeshBasicMaterial) {
-      // Mild tint so level themes still read without wiping cloud texture
-      dome.material.color.set(new THREE.Color(sky).lerp(new THREE.Color(0xffffff), 0.35));
+      // Light theme tint; sky map stays readable
+      dome.material.color.set(new THREE.Color(sky).lerp(new THREE.Color(0xffffff), 0.72));
     }
   }
 
@@ -556,6 +735,9 @@ export class Renderer {
     this.animT = snap.time;
     this.setTheme(snap.level.theme.sky, snap.level.theme.ground);
     this.syncLevelLength(snap.level.length);
+    this.decayHurt(dt);
+    if (this.skyDome) this.skyDome.position.set(this.camera.position.x, 0, this.camera.position.z);
+    if (this.backdrop) this.backdrop.position.set(0, 0, snap.squad.z + 86);
 
     const target = new THREE.Vector3(snap.squad.x * 0.12, 10.2, snap.squad.z - 11);
     this.camera.position.lerp(target, 1 - Math.pow(0.001, dt));
@@ -600,17 +782,46 @@ export class Renderer {
     this.setPart(mesh, i, 0, -20, 0, 0, 0, 0, 0, 0, 0);
   }
 
+  private decayHurt(dt: number) {
+    const fade = Math.exp(-dt * 4.2);
+    for (let i = 0; i < this.soldierHurt.length; i++) this.soldierHurt[i] *= fade;
+    for (let i = 0; i < this.zombieHurt.length; i++) this.zombieHurt[i] *= fade;
+    this.bossHurt *= fade;
+  }
+
+  private paintHurt(mesh: THREE.InstancedMesh, i: number, hurt: number, base = 1) {
+    const flash = Math.min(1, hurt);
+    this.tint.setRGB(base, base * (1 - flash * 0.62), base * (1 - flash * 0.78));
+    mesh.setColorAt(i, this.tint);
+  }
+
+  private flushParts(parts: PartMeshes, count: number) {
+    for (const m of Object.values(parts)) {
+      m.count = count;
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    }
+  }
+
+  private hideCharacter(parts: PartMeshes, i: number) {
+    this.hidePart(parts.body, i);
+    this.hidePart(parts.head, i);
+    this.hidePart(parts.gun, i);
+    this.hidePart(parts.legL, i);
+    this.hidePart(parts.legR, i);
+    this.hidePart(parts.armL, i);
+    this.hidePart(parts.armR, i);
+    this.hidePart(parts.helm, i);
+  }
+
   private drawSoldiers(snap: SimSnapshot) {
     const n = visibleCount(snap.squad.unitCount);
     const r = snap.squad.radius;
     const run = snap.phase === 'playing' && !snap.squad.blocked;
     for (let i = 0; i < MAX_VISIBLE_UNITS; i++) {
       if (i >= n) {
-        this.hidePart(this.soldier.body, i);
-        this.hidePart(this.soldier.head, i);
-        this.hidePart(this.soldier.gun, i);
-        this.hidePart(this.soldier.legL, i);
-        this.hidePart(this.soldier.legR, i);
+        this.hideCharacter(this.soldier, i);
+        this.soldierHurt[i] = 0;
         continue;
       }
       const slot = formationSlot(i, n, snap.squad.x, snap.squad.z, r, this.animT);
@@ -623,31 +834,39 @@ export class Renderer {
       const bob = run ? Math.abs(Math.sin(this.animT * cadence + phase)) * (0.05 + slot.phase * 0.05) : 0;
       const yaw = (slot.phase - 0.5) * 0.55 + Math.sin(this.animT * 1.3 + phase) * 0.08;
       const lean = run ? Math.sin(this.animT * cadence * 0.5 + phase) * 0.06 : 0;
+      const hurt = this.soldierHurt[i];
+      const recoil = hurt * 0.42;
+      const fig = 1.22;
       const x = slot.x;
-      const z = slot.z;
-      const y = 0.42 + bob;
-      this.setPart(this.soldier.body, i, x, y, z, 0.08 + lean, yaw, lean * 0.4);
-      this.setPart(this.soldier.head, i, x, y + 0.38, z, lean * 0.5, yaw, 0);
+      const z = slot.z - recoil;
+      const y = 0.46 + bob - hurt * 0.05;
+      const hitLean = lean + hurt * 0.45;
+      this.setPart(this.soldier.body, i, x, y, z, 0.08 + hitLean, yaw, hitLean * 0.4, fig, fig, fig);
+      this.setPart(this.soldier.head, i, x, y + 0.46, z + hurt * 0.04, hitLean * 0.5, yaw, 0, fig, fig, fig);
+      this.setPart(this.soldier.helm, i, x, y + 0.54, z + hurt * 0.04, hitLean * 0.5, yaw, 0, fig, fig, fig);
+      this.setPart(this.soldier.armL, i, x - 0.2, y + 0.1, z + 0.02, swing * 0.55 - hurt * 0.8, yaw, 0.2, fig, fig, fig);
+      this.setPart(this.soldier.armR, i, x + 0.18, y + 0.12, z + 0.08, -0.55 + swing * 0.2 + hurt * 0.4, yaw, -0.25, fig, fig, fig);
       // Each gun aims a bit differently — individual shooters, not drill formation
       const gunYaw = yaw + Math.sin(this.animT * 2.2 + phase) * 0.12;
-      const gunPitch = 0.05 + Math.sin(this.animT * cadence * 0.5 + phase) * 0.08;
+      const gunPitch = 0.05 + Math.sin(this.animT * cadence * 0.5 + phase) * 0.08 + hurt * 0.35;
       this.setPart(
         this.soldier.gun,
         i,
         x + 0.16 + Math.sin(yaw) * 0.05,
-        y + 0.12,
-        z + 0.26,
+        y + 0.14,
+        z + 0.32,
         gunPitch,
         gunYaw,
         swing * 0.12,
+        fig,
+        fig,
+        fig,
       );
-      this.setPart(this.soldier.legL, i, x - 0.07, 0.18, z, swing, yaw * 0.3, 0);
-      this.setPart(this.soldier.legR, i, x + 0.07, 0.18, z, -swing, yaw * 0.3, 0);
+      this.setPart(this.soldier.legL, i, x - 0.08, 0.22, z, swing, yaw * 0.3, 0, fig, fig, fig);
+      this.setPart(this.soldier.legR, i, x + 0.08, 0.22, z, -swing, yaw * 0.3, 0, fig, fig, fig);
+      for (const m of Object.values(this.soldier)) this.paintHurt(m, i, hurt);
     }
-    for (const m of Object.values(this.soldier)) {
-      m.count = n;
-      m.instanceMatrix.needsUpdate = true;
-    }
+    this.flushParts(this.soldier, n);
   }
 
   private drawAllZombies(snap: SimSnapshot) {
@@ -663,29 +882,30 @@ export class Renderer {
     if (list.length > MAX_ZOMBIES) list.length = MAX_ZOMBIES;
     for (let i = 0; i < MAX_ZOMBIES; i++) {
       if (i >= list.length) {
-        this.hidePart(this.zombie.body, i);
-        this.hidePart(this.zombie.head, i);
-        this.hidePart(this.zombie.gun, i);
-        this.hidePart(this.zombie.legL, i);
-        this.hidePart(this.zombie.legR, i);
+        this.hideCharacter(this.zombie, i);
+        this.zombieHurt[i] = 0;
         continue;
       }
       const z = list[i];
-      const scale = z.type === 'tank' ? 1.35 : z.type === 'runner' ? 0.85 : 1;
+      const scale = (z.type === 'tank' ? 1.35 : z.type === 'runner' ? 0.85 : 1) * 1.18;
       const speed = z.type === 'runner' ? 14 : 7;
       const swing = Math.sin(this.animT * speed + z.phase * 6) * 0.7;
       const bob = Math.abs(Math.sin(this.animT * speed + z.phase * 6)) * 0.05;
-      const y = 0.4 * scale + bob;
-      this.setPart(this.zombie.body, i, z.x, y, z.z, 0.15, Math.PI, 0, scale, scale, scale);
-      this.setPart(this.zombie.head, i, z.x, y + 0.36 * scale, z.z, 0.2, Math.PI, 0, scale, scale, scale);
-      this.setPart(this.zombie.gun, i, z.x + 0.15 * scale, y + 0.05, z.z - 0.15, 0.4, 0, 0, scale, scale, scale); // arms out
-      this.setPart(this.zombie.legL, i, z.x - 0.08 * scale, 0.16 * scale, z.z, swing, 0, 0, scale, scale, scale);
-      this.setPart(this.zombie.legR, i, z.x + 0.08 * scale, 0.16 * scale, z.z, -swing, 0, 0, scale, scale, scale);
+      const hurt = this.zombieHurt[i];
+      const y = 0.42 * scale + bob - hurt * 0.06;
+      const zz = z.z + hurt * 0.38;
+      const hunch = 0.22 + hurt * 0.35;
+      this.setPart(this.zombie.body, i, z.x, y, zz, hunch, Math.PI, hurt * 0.25, scale, scale, scale);
+      this.setPart(this.zombie.head, i, z.x, y + 0.38 * scale, zz - 0.02, 0.28 + hurt * 0.3, Math.PI, 0, scale, scale, scale);
+      this.setPart(this.zombie.helm, i, z.x + 0.04 * scale, y + 0.42 * scale, zz - 0.04, 0.4, Math.PI, 0.3, scale * 0.7, scale * 0.5, scale * 0.7);
+      this.setPart(this.zombie.armL, i, z.x - 0.16 * scale, y + 0.08, zz - 0.12, -1.15 + swing * 0.25 + hurt, Math.PI, 0.35, scale, scale, scale);
+      this.setPart(this.zombie.armR, i, z.x + 0.16 * scale, y + 0.08, zz - 0.12, -1.05 - swing * 0.25 + hurt, Math.PI, -0.35, scale, scale, scale);
+      this.setPart(this.zombie.gun, i, z.x + 0.2 * scale, y - 0.02, zz - 0.28, -1.2, Math.PI, 0, scale, scale, scale);
+      this.setPart(this.zombie.legL, i, z.x - 0.08 * scale, 0.18 * scale, zz, swing, 0, 0, scale, scale, scale);
+      this.setPart(this.zombie.legR, i, z.x + 0.08 * scale, 0.18 * scale, zz, -swing, 0, 0, scale, scale, scale);
+      for (const m of Object.values(this.zombie)) this.paintHurt(m, i, hurt, 0.92);
     }
-    for (const m of Object.values(this.zombie)) {
-      m.count = list.length;
-      m.instanceMatrix.needsUpdate = true;
-    }
+    this.flushParts(this.zombie, list.length);
   }
 
   private drawEntities(snap: SimSnapshot) {
@@ -804,13 +1024,20 @@ export class Renderer {
     parts.legL.rotation.x = pace * 0.35 * threat;
     parts.legR.rotation.x = -pace * 0.35 * threat;
 
-    // Glowing eyes pulse harder up close / when hit
-    const hit = snap.events.some((ev) => ev.type === 'boss_hit');
+    // Recoil and flash when the boss is hit or trades blows on contact
+    const hit = Math.max(this.bossHurt, snap.events.some((ev) => ev.type === 'boss_hit') ? 0.85 : 0);
+    obj.position.z += hit * 0.45;
+    obj.rotation.x = -hit * 0.28;
+    obj.scale.setScalar(1 + hit * 0.04);
     for (const eye of parts.eyes) {
-      eye.scale.setScalar(1 + Math.sin(t * 8 + phase) * 0.12 * threat + (hit ? 0.2 : 0));
+      eye.scale.setScalar(1 + Math.sin(t * 8 + phase) * 0.12 * threat + hit * 0.35);
     }
     if (parts.body.material instanceof THREE.MeshStandardMaterial) {
-      parts.body.material.emissiveIntensity = hit ? 1.1 : 0.28 + threat * 0.2 + wind * 0.35;
+      parts.body.material.emissiveIntensity = 0.28 + threat * 0.2 + wind * 0.35 + hit * 1.15;
+      parts.body.material.color.setRGB(1, 1 - hit * 0.35, 1 - hit * 0.45);
+    }
+    if (parts.head.material instanceof THREE.MeshStandardMaterial) {
+      parts.head.material.emissiveIntensity = 0.2 + hit * 0.9;
     }
   }
 
@@ -851,11 +1078,41 @@ export class Renderer {
         const z = Number(ev.payload?.z ?? snap.squad.z + 4);
         this.burst(x, 1.2, z, ev.type === 'boss_dead' ? 0xffd24a : 0xff6644);
       }
+      if (ev.type === 'horde_kill') {
+        const n = Math.min(MAX_ZOMBIES, visibleCount(snap.squad.unitCount) > 0 ? 8 : 4);
+        for (let i = 0; i < n; i++) this.zombieHurt[i] = Math.max(this.zombieHurt[i], 0.7);
+      }
       if (ev.type === 'gate_shot') {
         // Screen-left = world +X
         const side = ev.payload?.side === 'left' ? 2 : -2;
         const z = snap.entities.find((e) => e.kind === 'gate' && e.id === ev.payload?.gateId)?.z ?? snap.squad.z + 10;
         this.burst(side, 1.8, z as number, 0xfff0a0, 4);
+      }
+      if (ev.type === 'boss_hit') {
+        const fresh = this.bossHurt < 0.45;
+        this.bossHurt = 1;
+        const boss = snap.entities.find((e) => e.kind === 'boss' && e.alive);
+        if (fresh && boss && boss.kind === 'boss') this.burst(boss.x, boss.size * 0.9, boss.z, 0xff8866, 6);
+      }
+      const contact =
+        ev.type === 'horde_melee' ||
+        (ev.type === 'unit_loss' &&
+          (ev.payload?.reason === 'zombie' ||
+            ev.payload?.reason === 'boss_contact' ||
+            ev.payload?.reason === 'boss_attack'));
+      if (contact) {
+        const shown = visibleCount(snap.squad.unitCount);
+        for (let i = 0; i < shown; i++) {
+          if (i % 2 === 0 || ev.type === 'horde_melee') this.soldierHurt[i] = 1;
+        }
+        this.burst(snap.squad.x, 1.15, snap.squad.z + 0.4, 0xc42828, 18);
+        this.burst(snap.squad.x, 1.4, snap.squad.z + 0.8, 0xffe0a0, 8);
+        for (let i = 0; i < 10; i++) this.zombieHurt[i] = 1;
+        if (ev.payload?.reason === 'boss_contact' || ev.payload?.reason === 'boss_attack') {
+          this.bossHurt = 1;
+          const boss = snap.entities.find((e) => e.kind === 'boss' && e.alive);
+          if (boss && boss.kind === 'boss') this.burst(boss.x, boss.size * 0.7, boss.z - boss.size * 0.2, 0xff5533, 10);
+        }
       }
     }
   }
@@ -1079,34 +1336,55 @@ type BossParts = {
 function makeBossMonster(size: number, mini: boolean): THREE.Group {
   const s = size;
   const g = new THREE.Group();
-  const hide = std(0x2a0810, {
-    roughness: 0.48,
-    metalness: 0.22,
+  const hideTex = makeBossHideTexture();
+  const hide = std(0x6a2430, {
+    roughness: 0.58,
+    metalness: 0.12,
     emissive: 0x3a0010,
-    emissiveIntensity: 0.32,
+    emissiveIntensity: 0.22,
+    map: hideTex,
   });
-  const hide2 = std(0x4a1018, { roughness: 0.65, metalness: 0.12, emissive: 0x1a0008, emissiveIntensity: 0.15 });
-  const bone = std(0xd8c49a, { roughness: 0.35, metalness: 0.15 });
-  const claw = std(0x0e0e12, { metalness: 0.55, roughness: 0.25 });
-  const gore = std(0x7a1020, { roughness: 0.55, emissive: 0x440010, emissiveIntensity: 0.25 });
+  const hide2 = std(0x5a1c26, {
+    roughness: 0.7,
+    metalness: 0.08,
+    emissive: 0x1a0008,
+    emissiveIntensity: 0.12,
+    map: hideTex,
+  });
+  const bone = std(0xe6d3b0, { roughness: 0.42, metalness: 0.08 });
+  const claw = std(0x1a1412, { metalness: 0.45, roughness: 0.32 });
+  const gore = std(0x8a2430, { roughness: 0.62, emissive: 0x440010, emissiveIntensity: 0.2 });
 
-  // Hunched torso
-  const body = new THREE.Mesh(new THREE.SphereGeometry(s * 0.48, 12, 10), hide);
-  body.scale.set(1.25, 0.78, 1.35);
+  // Hunched torso with a broader chest and visible muscle mass
+  const body = new THREE.Mesh(new THREE.SphereGeometry(s * 0.48, 18, 14), hide);
+  body.scale.set(1.28, 0.82, 1.38);
   body.position.y = s * 0.62;
   body.castShadow = true;
-  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(s * 0.38, 8, 6), hide2);
-  shoulders.scale.set(1.55, 0.55, 0.9);
-  shoulders.position.set(0, s * 0.92, -s * 0.05);
+  const shoulders = new THREE.Mesh(new THREE.SphereGeometry(s * 0.38, 14, 10), hide2);
+  shoulders.scale.set(1.62, 0.58, 0.95);
+  shoulders.position.set(0, s * 0.94, -s * 0.05);
   shoulders.castShadow = true;
-  const belly = new THREE.Mesh(new THREE.SphereGeometry(s * 0.32, 8, 6), gore);
-  belly.position.set(0, s * 0.48, s * 0.18);
+  const pecL = new THREE.Mesh(new THREE.SphereGeometry(s * 0.16, 10, 8), hide);
+  pecL.position.set(-s * 0.16, s * 0.78, s * 0.28);
+  pecL.scale.set(1.1, 0.7, 0.8);
+  const pecR = pecL.clone();
+  pecR.position.x *= -1;
+  const belly = new THREE.Mesh(new THREE.SphereGeometry(s * 0.32, 12, 10), gore);
+  belly.position.set(0, s * 0.46, s * 0.2);
+  belly.scale.set(1.05, 0.85, 0.9);
+  const wound = new THREE.Mesh(new THREE.SphereGeometry(s * 0.08, 8, 6), gore);
+  wound.position.set(s * 0.12, s * 0.7, s * 0.42);
+  wound.scale.set(1.4, 0.45, 0.5);
 
-  // Oversized skull
-  const head = new THREE.Mesh(new THREE.SphereGeometry(s * 0.32, 10, 8), hide);
+  // Skull, brow ridge, snout and jaw
+  const head = new THREE.Mesh(new THREE.SphereGeometry(s * 0.32, 16, 12), hide);
   head.position.set(0, s * 1.18, s * 0.22);
-  head.scale.set(1.2, 0.9, 1.35);
+  head.scale.set(1.18, 0.95, 1.38);
   head.castShadow = true;
+  const snout = new THREE.Mesh(new THREE.SphereGeometry(s * 0.16, 10, 8), hide2);
+  snout.position.set(0, s * 1.1, s * 0.5);
+  snout.scale.set(0.85, 0.62, 1.15);
+  g.add(pecL, pecR, wound, snout);
   const brow = new THREE.Mesh(new THREE.BoxGeometry(s * 0.5, s * 0.1, s * 0.22), hide2);
   brow.position.set(0, s * 1.28, s * 0.38);
   brow.rotation.x = -0.35;
@@ -1153,7 +1431,7 @@ function makeBossMonster(size: number, mini: boolean): THREE.Group {
 
   // Long threatening arms + multi-claws (pivots at shoulder)
   const armL = new THREE.Group();
-  const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(s * 0.1, s * 0.7, 3, 6), hide);
+  const armLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(s * 0.11, s * 0.72, 5, 10), hide);
   armLMesh.position.set(0, -s * 0.35, 0);
   armLMesh.castShadow = true;
   armL.add(armLMesh);
@@ -1188,7 +1466,7 @@ function makeBossMonster(size: number, mini: boolean): THREE.Group {
   clawR.rotation.x = Math.PI / 2;
   armR.add(clawR);
 
-  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(s * 0.11, s * 0.48, 3, 5), hide2);
+  const legL = new THREE.Mesh(new THREE.CapsuleGeometry(s * 0.12, s * 0.5, 5, 8), hide2);
   legL.position.set(-s * 0.22, s * 0.28, 0);
   legL.castShadow = true;
   const legR = legL.clone();
