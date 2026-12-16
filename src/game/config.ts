@@ -11,6 +11,9 @@ export const LANE_WIDTH = 10;
 export const MAX_VISIBLE_UNITS = 100;
 export const MIN_UNITS = 1;
 
+/** World movement scale. 0.9 = about 10% slower travel; weapon fire rate is unchanged. */
+export const MOVE_SPEED_SCALE = 0.9;
+
 /** Bosses only take math-DPS inside this forward range (must close in). */
 export const BOSS_ENGAGE_RANGE = 20;
 /** Fraction of army DPS that applies to bosses — keeps fights multi-hit. */

@@ -2,6 +2,7 @@ import {
   BOSS_DAMAGE_FACTOR,
   BOSS_ENGAGE_RANGE,
   LANE_WIDTH,
+  MOVE_SPEED_SCALE,
   footprintKills,
 } from './config';
 import { formationSlot, visibleCount } from './Formation';
@@ -361,7 +362,7 @@ export class Simulation {
 
     this.updateBossHoldFlags();
     const speedMul = this.squad.blocked ? 0.15 : this.squad.miniHeld ? 0.28 : 1;
-    const speed = this.level.baseSpeed * speedMul;
+    const speed = this.level.baseSpeed * speedMul * MOVE_SPEED_SCALE;
     this.prevZ = this.squad.z;
     this.squad.z += speed * dt;
     this.squad.x += steerDx;
@@ -404,11 +405,11 @@ export class Simulation {
         // Hold track Z — soldiers close the gap. Only slow sidestep toward army X.
         const dist = z.z - this.squad.z;
         if (dist > -1.2 && dist < 48) {
-          const sidestep = 0.55 + (z.type === 'runner' ? 0.25 : 0);
+          const sidestep = (0.55 + (z.type === 'runner' ? 0.25 : 0)) * MOVE_SPEED_SCALE;
           const dx = this.squad.x - z.x;
           const step = Math.min(Math.abs(dx), sidestep * dt);
           z.x += Math.sign(dx) * step;
-          z.x += Math.sin(this.time * 2.2 + z.phase * 10) * 0.08 * dt;
+          z.x += Math.sin(this.time * 2.2 + z.phase * 10) * 0.08 * MOVE_SPEED_SCALE * dt;
           z.x = Math.max(-LANE_WIDTH / 2 + 0.3, Math.min(LANE_WIDTH / 2 - 0.3, z.x));
         }
         alive++;
@@ -433,8 +434,12 @@ export class Simulation {
       if (dist < 55 && dist > -2) {
         const pace =
           Math.sin(this.time * (e.mini ? 2.4 : 1.7) + e.phase * 9) *
-          (e.mini ? 2.1 : 2.8);
-        const chase = (this.squad.x - e.x) * Math.min(1.6, 1.1 * dt * (dist < 22 ? 2.4 : 1.2));
+          (e.mini ? 2.1 : 2.8) *
+          MOVE_SPEED_SCALE;
+        const chase =
+          (this.squad.x - e.x) *
+          Math.min(1.6, 1.1 * dt * (dist < 22 ? 2.4 : 1.2)) *
+          MOVE_SPEED_SCALE;
         e.x += chase + pace * dt;
         const lim = LANE_WIDTH / 2 - 0.9;
         e.x = Math.max(-lim, Math.min(lim, e.x));
