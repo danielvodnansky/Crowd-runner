@@ -226,9 +226,9 @@ export class Simulation {
   private fireAcc = 0;
   private fireSlot = 0;
   private prevZ = 0;
-  private finishArmed = false;
 
   loadLevel(levelId: number) {
+    nextId = 1;
     this.level = getLevel(levelId);
     this.squad.reset(this.level.startingUnits, this.level.startingWeapon, 0);
     this.entities = this.level.entities.map((e) => this.spawn(e));
@@ -238,7 +238,6 @@ export class Simulation {
     this.fireAcc = 0;
     this.fireSlot = 0;
     this.prevZ = 0;
-    this.finishArmed = false;
     this.time = 0;
     this.phase = 'ready';
   }
@@ -295,9 +294,9 @@ export class Simulation {
             type = r === 0 ? 'tank' : r <= 2 ? 'runner' : 'normal';
           }
           const st = zombieStats(type, e.hpPerZombie, e.moveSpeed);
-          const packR = 2.6 + Math.min(4.2, Math.sqrt(n) * 0.09);
+          const packR = 3.1 + Math.min(4.6, Math.sqrt(n) * 0.11);
           const slot = formationSlot(i, n, e.x, e.z, packR);
-          const depth = ((i * 13) % 13) * 0.48;
+          const depth = ((i * 13) % 15) * 0.42;
           zombies.push({
             id: uid(),
             x: slot.x,
@@ -402,15 +401,14 @@ export class Simulation {
       let sumZ = 0;
       for (const z of e.zombies) {
         if (!z.alive) continue;
-        // Charge toward the squad (against the run direction)
-        if (z.speed > 0 && z.z > this.squad.z - 1.5) {
-          const dist = z.z - this.squad.z;
-          // Rush harder when in view so the wall of zombies is obvious
-          const rush = dist < 40 ? 1.35 : 1;
-          z.z -= z.speed * rush * dt;
-          // irregular lateral shuffle + drift toward squad
-          z.x += (this.squad.x - z.x) * Math.min(1, 0.55 * dt);
-          z.x += Math.sin(this.time * 3.1 + z.phase * 12) * 0.35 * dt;
+        // Hold track Z — soldiers close the gap. Only slow sidestep toward army X.
+        const dist = z.z - this.squad.z;
+        if (dist > -1.2 && dist < 48) {
+          const sidestep = 0.55 + (z.type === 'runner' ? 0.25 : 0);
+          const dx = this.squad.x - z.x;
+          const step = Math.min(Math.abs(dx), sidestep * dt);
+          z.x += Math.sign(dx) * step;
+          z.x += Math.sin(this.time * 2.2 + z.phase * 10) * 0.08 * dt;
           z.x = Math.max(-LANE_WIDTH / 2 + 0.3, Math.min(LANE_WIDTH / 2 - 0.3, z.x));
         }
         alive++;
@@ -462,15 +460,10 @@ export class Simulation {
     this.updateBossHoldFlags();
   }
 
-  /** Final bosses hard-block; living minis soft-hold for tougher APC+40% HP. */
+  /** Final bosses hard-block while alive; living minis soft-hold. Cannot walk past a live final. */
   private updateBossHoldFlags() {
     this.squad.blocked = this.entities.some(
-      (e) =>
-        e.kind === 'boss' &&
-        e.alive &&
-        !e.mini &&
-        e.z - this.squad.z < 6 &&
-        e.z - this.squad.z > -1,
+      (e) => e.kind === 'boss' && e.alive && !e.mini && this.squad.z >= e.z - 6,
     );
     this.squad.miniHeld = this.entities.some(
       (e) =>
@@ -480,6 +473,11 @@ export class Simulation {
         e.z - this.squad.z < 8 &&
         e.z - this.squad.z > -1.2,
     );
+    for (const e of this.entities) {
+      if (e.kind === 'boss' && e.alive && !e.mini && this.squad.z > e.z - 0.35) {
+        this.squad.z = e.z - 0.35;
+      }
+    }
   }
 
   /**
@@ -576,7 +574,8 @@ export class Simulation {
     }
     const next = side.value + side.shootGain;
     side.value = Number.isFinite(side.maxValue) ? Math.min(side.maxValue, next) : next;
-    side.value = Math.round(side.value * 10) / 10;
+    // Hundredths so slowed per-hit gains (0.035 / 0.0022) actually accumulate.
+    side.value = Math.round(side.value * 100) / 100;
     side.pulse = 1;
     return true;
   }
@@ -723,7 +722,6 @@ export class Simulation {
     this.squad.blocked = false;
     this.pushFloat(b.x, 3, b.z, b.mini ? 'MINI DOWN' : 'BOSS DOWN', '#ffee88');
     this.events.push({ type: 'boss_dead', payload: { name: b.name, mini: b.mini } });
-    if (!b.mini) this.finishArmed = true;
   }
 
   private resolveGates() {
@@ -832,12 +830,10 @@ export class Simulation {
       this.events.push({ type: 'win' });
       return;
     }
-    if (this.finishArmed) {
-      const boss = finalBosses.find((b) => b.kind === 'boss') as RuntimeBoss | undefined;
-      if (boss && this.squad.z >= boss.z + 1.5) {
-        this.phase = 'won';
-        this.events.push({ type: 'win' });
-      }
+    // Past the finish with a living boss is a loss — never soft-lock in the void.
+    if (!finalsDead && this.squad.z >= this.level.length + 2) {
+      this.phase = 'lost';
+      this.events.push({ type: 'lose' });
     }
   }
 
