@@ -13,8 +13,8 @@ export const MIN_UNITS = 1;
 
 /** Bosses only take math-DPS inside this forward range (must close in). */
 export const BOSS_ENGAGE_RANGE = 20;
-/** Fraction of army DPS that applies to bosses (0.60 ≈ +40% tougher vs prior 0.85). */
-export const BOSS_DAMAGE_FACTOR = 0.6;
+/** Fraction of army DPS that applies to bosses — keeps fights multi-hit. */
+export const BOSS_DAMAGE_FACTOR = 0.36;
 
 export const STORAGE_KEYS = {
   progress: 'crowdRunner.progress.v4',

@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { LANE_WIDTH, MAX_VISIBLE_UNITS } from './config';
+import { BOSS_DAMAGE_FACTOR, LANE_WIDTH, MAX_VISIBLE_UNITS } from './config';
 import { formationSlot, visibleCount } from './Formation';
 import { hitsRemaining } from './Weapons';
 import type { SimSnapshot, RuntimeEntity, RuntimeGateSide } from './Simulation';
 
-const MAX_ZOMBIES = 420;
+const MAX_ZOMBIES = 640;
 const MAX_BULLETS = 200;
 /** Keep all scenery outside the flat runway (+ rails). */
 const TRACK_CLEAR_X = LANE_WIDTH / 2 + 1.35;
@@ -927,7 +927,11 @@ export class Renderer {
         lab.style.display = e.alive ? 'block' : 'none';
         if (e.alive) {
           const pct = Math.max(0, e.hp / e.maxHp);
-          const hits = hitsRemaining(e.hp, snap.squad.unitCount, snap.squad.weaponId);
+          const hits = hitsRemaining(
+            e.hp / Math.max(0.05, BOSS_DAMAGE_FACTOR),
+            snap.squad.unitCount,
+            snap.squad.weaponId,
+          );
           lab.innerHTML = `<div class="boss-name">${e.mini ? 'MINI · ' : ''}${e.name}</div><div class="boss-bar"><i style="width:${pct * 100}%"></i></div><div class="hits">${hits} ${hitsWord(hits)}</div>`;
           this.placeLabel(lab, e.x, e.size + 1.6, e.z, '');
         }
@@ -1301,8 +1305,10 @@ function hitsWord(n: number): string {
 function fmtGate(side: RuntimeGateSide | { op: string; value: number }): string {
   const v =
     side.op === 'multiply'
-      ? (Math.round(side.value * 10) / 10).toString()
-      : String(Math.round(side.value));
+      ? (Math.round(side.value * 100) / 100).toString()
+      : side.op === 'add' || side.op === 'subtract'
+        ? (Math.round(side.value * 10) / 10).toString()
+        : String(Math.round(side.value));
   switch (side.op) {
     case 'add':
       return `+${v}`;
@@ -1311,7 +1317,7 @@ function fmtGate(side: RuntimeGateSide | { op: string; value: number }): string 
     case 'subtract':
       return `−${v}`;
     case 'divide':
-      return `÷${(Math.round(side.value * 10) / 10).toString()}`;
+      return `÷${(Math.round(side.value * 100) / 100).toString()}`;
     default:
       return '?';
   }
