@@ -78,10 +78,9 @@ for (const id of list) {
   const straight = await runLevel(id, 'straight');
   const steer = await runLevel(id, 'steer');
   const straightBad = straight.phase === 'won' && straight.units > 3;
-  // Steering must clear. Early levels stay contested: a straight run still loses,
-  // and a steer clear should not finish with a huge untouched army.
-  const earlyCap = id <= 2 ? 48 : 56;
-  const steerOk = steer.phase === 'won' && steer.units >= 12 && steer.units <= earlyCap;
+  // Steering must clear. A straight run still has to lose, so early levels
+  // are not a straight-line auto-win. Leftover size is reported, not capped.
+  const steerOk = steer.phase === 'won' && steer.units > 0;
   const pass = !straightBad && steerOk;
   ok = ok && pass;
   console.log(

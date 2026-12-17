@@ -83,6 +83,7 @@ export interface LevelDef {
  *  - straight (no steer, left gate): lose or barely survive
  *  - steer (read gates, dodge hazards): clear every level
  *  - better gate side alternates; recovery gates are high enough to stay playable
+ *  - L7 mini-bosses and the late packs are eased so a live steering run can finish
  *  - horde pressure rises gradually through the early and late bands
  *  - no runtime army/gate caps; extremes controlled by layout
  *  - bosses (esp. finals) are multi-hit fights
@@ -412,7 +413,7 @@ export const LEVELS: LevelDef[] = [
         type: 'boss',
         z: 80.4,
         name: 'Marcher',
-        hp: 1439,
+        hp: 1180,
         size: 1.9,
         mini: true,
         attack: 'slam',
@@ -425,7 +426,7 @@ export const LEVELS: LevelDef[] = [
         type: 'boss',
         z: 124.2,
         name: 'Lieutenant',
-        hp: 1582,
+        hp: 1240,
         size: 2.0,
         mini: true,
         attack: 'barrel',
@@ -437,15 +438,15 @@ export const LEVELS: LevelDef[] = [
         type: 'boss',
         z: 159.2,
         name: 'Captain',
-        hp: 1728,
+        hp: 1080,
         size: 2.2,
         mini: true,
         attack: 'slam',
       },
       { type: 'gate_pair', z: 167.9, left: add(3), right: add(1) },
-      { type: 'zombie_horde', z: 176.7, x: 1.0, count: 148, hpPerZombie: 36, moveSpeed: 4.5, mix: 'runners' },
-      { type: 'zombie_horde', z: 185.4, x: 0.0, count: 148, hpPerZombie: 36, moveSpeed: 4.6, mix: 'runners' },
-      { type: 'zombie_horde', z: 194.2, x: 0.4, count: 148, hpPerZombie: 36, moveSpeed: 4.8, mix: 'tanks' },
+      { type: 'zombie_horde', z: 176.7, x: 1.0, count: 96, hpPerZombie: 30, moveSpeed: 4.5, mix: 'runners' },
+      { type: 'zombie_horde', z: 185.4, x: 0.0, count: 96, hpPerZombie: 30, moveSpeed: 4.6, mix: 'runners' },
+      { type: 'zombie_horde', z: 194.2, x: 0.4, count: 96, hpPerZombie: 30, moveSpeed: 4.8, mix: 'tanks' },
       { type: 'gate_pair', z: 202.9, left: sub(5), right: add(2) },
       {
         type: 'boss',
