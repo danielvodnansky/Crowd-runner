@@ -107,3 +107,21 @@ export function hitsRemaining(
   if (hp <= 0) return 0;
   return Math.max(1, Math.ceil(hp / damagePerHit(unitCount, weaponId)));
 }
+
+/**
+ * Boss hit counter. Uses the strongest volley seen in this fight so a smaller
+ * army cannot make the remaining-hit number climb. The shown value only falls
+ * as boss HP falls, and it stays at least 1 until the boss is dead.
+ */
+export function bossHitsRemaining(
+  hp: number,
+  unitCount: number,
+  weaponId: WeaponId | string,
+  previousBasis: number,
+  previousShown: number | undefined,
+): { hits: number; basis: number } {
+  const basis = Math.max(previousBasis, damagePerHit(unitCount, weaponId));
+  const computed = hp <= 0 ? 0 : Math.max(1, Math.ceil(hp / basis));
+  const hits = previousShown == null ? computed : Math.min(previousShown, computed);
+  return { hits, basis };
+}
