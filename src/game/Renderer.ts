@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { BOSS_DAMAGE_FACTOR, LANE_WIDTH, MAX_VISIBLE_UNITS } from './config';
 import { formationSlot, visibleCount } from './Formation';
-import { hitsRemaining } from './Weapons';
+import { bossHitsRemaining, hitsRemaining } from './Weapons';
 import type { SimSnapshot, RuntimeEntity, RuntimeGateSide } from './Simulation';
 
 const MAX_ZOMBIES = 640;
@@ -285,6 +285,8 @@ export class Renderer {
   private entityGroup = new THREE.Group();
   private entityVisuals = new Map<number, THREE.Object3D>();
   private labelEls = new Map<number, HTMLDivElement>();
+  private bossHitBasis = new Map<number, number>();
+  private bossHitsShown = new Map<number, number>();
 
   private projectileMesh!: THREE.InstancedMesh;
   private muzzleMesh!: THREE.InstancedMesh;
@@ -919,6 +921,8 @@ export class Renderer {
           lab.remove();
           this.labelEls.delete(id);
         }
+        this.bossHitBasis.delete(id);
+        this.bossHitsShown.delete(id);
       }
     }
     for (const e of snap.entities) {
@@ -1184,11 +1188,16 @@ export class Renderer {
         lab.style.display = e.alive ? 'block' : 'none';
         if (e.alive) {
           const pct = Math.max(0, e.hp / e.maxHp);
-          const hits = hitsRemaining(
+          const counted = bossHitsRemaining(
             e.hp / Math.max(0.05, BOSS_DAMAGE_FACTOR),
             snap.squad.unitCount,
             snap.squad.weaponId,
+            this.bossHitBasis.get(e.id) ?? 0,
+            this.bossHitsShown.get(e.id),
           );
+          this.bossHitBasis.set(e.id, counted.basis);
+          this.bossHitsShown.set(e.id, counted.hits);
+          const hits = counted.hits;
           lab.innerHTML = `<div class="boss-name">${e.mini ? 'MINI · ' : ''}${e.name}</div><div class="boss-bar"><i style="width:${pct * 100}%"></i></div><div class="hits">${hits} ${hitsWord(hits)}</div>`;
           this.placeLabel(lab, e.x, e.size + 1.6, e.z, '');
         }

@@ -84,6 +84,7 @@ export interface LevelDef {
  *  - steer (read gates, dodge hazards): clear every level
  *  - better gate side alternates; recovery gates are high enough to stay playable
  *  - L7 mini-bosses and the late packs are eased so a live steering run can finish
+ *  - L2 saw sits earlier so the lane change after it clears the hitbox, and the late packs and Canyon Brute leave a steering margin
  *  - horde pressure rises gradually through the early and late bands
  *  - no runtime army/gate caps; extremes controlled by layout
  *  - bosses (esp. finals) are multi-hit fights
@@ -175,16 +176,16 @@ export const LEVELS: LevelDef[] = [
         attack: 'slam',
       },
       { type: 'gate_pair', z: 90.5, left: add(1), right: add(5) },
-      { type: 'zombie_horde', z: 99.4, x: 1.0, count: 73, hpPerZombie: 21, moveSpeed: 4.3, mix: 'runners' },
-      { type: 'static_hazard', z: 108.3, x: 2.15, width: 3.2, subtype: 'saw' },
-      { type: 'zombie_horde', z: 117.2, x: 0.0, count: 84, hpPerZombie: 22, moveSpeed: 4.4, mix: 'runners' },
-      { type: 'zombie_horde', z: 126.1, x: 0.4, count: 113, hpPerZombie: 22, moveSpeed: 4.5, mix: 'tanks' },
+      { type: 'zombie_horde', z: 99.4, x: 1.0, count: 58, hpPerZombie: 20, moveSpeed: 4.3, mix: 'runners' },
+      { type: 'static_hazard', z: 101.2, x: 2.15, width: 3.2, subtype: 'saw' },
+      { type: 'zombie_horde', z: 117.2, x: 0.0, count: 62, hpPerZombie: 20, moveSpeed: 4.4, mix: 'runners' },
+      { type: 'zombie_horde', z: 126.1, x: 0.4, count: 78, hpPerZombie: 20, moveSpeed: 4.5, mix: 'tanks' },
       { type: 'gate_pair', z: 135, left: add(3), right: sub(5) },
       {
         type: 'boss',
         z: 143.9,
         name: 'Canyon Brute',
-        hp: 2482,
+        hp: 1680,
         size: 2.5,
         rewardWeapon: 'laser',
         attack: 'barrel',
