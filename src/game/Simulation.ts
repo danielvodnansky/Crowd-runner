@@ -231,14 +231,14 @@ export class Simulation {
   loadLevel(levelId: number) {
     nextId = 1;
     this.level = getLevel(levelId);
-    this.squad.reset(this.level.startingUnits, this.level.startingWeapon, 0);
+    this.squad.reset(this.level.startingUnits, this.level.startingWeapon, -this.level.leadIn);
     this.entities = this.level.entities.map((e) => this.spawn(e));
     this.projectiles = [];
     this.floats = [];
     this.events = [];
     this.fireAcc = 0;
     this.fireSlot = 0;
-    this.prevZ = 0;
+    this.prevZ = -this.level.leadIn;
     this.time = 0;
     this.phase = 'ready';
   }
@@ -353,8 +353,8 @@ export class Simulation {
 
   tick(dt: number, steerDx: number) {
     this.events = [];
-    this.time += dt;
     if (this.phase !== 'playing') {
+      this.time += dt;
       this.updateFloats(dt);
       this.decayGatePulses(dt);
       return;
@@ -368,9 +368,16 @@ export class Simulation {
     this.squad.x += steerDx;
     this.squad.clampX(LANE_WIDTH);
 
-    this.updateHordes(dt);
-    this.updateBosses(dt);
-    this.fire(dt);
+    // Opening runway is travel only. Snap onto the original start so the
+    // first gate, first enemy, and combat clocks begin exactly as before.
+    const onRunway = this.prevZ < 0;
+    if (onRunway && this.squad.z >= 0) this.squad.z = 0;
+    if (!onRunway) {
+      this.time += dt;
+      this.updateHordes(dt);
+      this.updateBosses(dt);
+      this.fire(dt);
+    }
     this.updateProjectiles(dt);
     this.resolveGates();
     this.resolveHazards();
@@ -867,8 +874,8 @@ export class Simulation {
         weaponName: this.squad.weapon.name,
         blocked: this.squad.blocked,
       },
-      progress: Math.min(1, this.squad.z / this.level.length),
-      entities: this.entities,
+      progress: Math.min(1, Math.max(0, this.squad.z + this.level.leadIn) / (this.level.length + this.level.leadIn)),
+      entities: this.squad.z < 0 ? [] : this.entities,
       projectiles: this.projectiles.filter((p) => p.alive),
       floats: this.floats,
       dps: armyDps(this.squad.unitCount, this.squad.weaponId),
