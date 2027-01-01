@@ -440,7 +440,7 @@ export class Renderer {
       roughness: 0.95,
     });
     plankMat.map!.repeat.set(6, 0.4);
-    for (let i = 0; i < 60; i++) {
+    for (let i = -5; i < 60; i++) {
       const plank = new THREE.Mesh(new THREE.BoxGeometry(LANE_WIDTH - 0.5, 0.04, 0.5), plankMat);
       plank.position.set(0, 0.06, i * 8);
       plank.receiveShadow = true;

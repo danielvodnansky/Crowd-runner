@@ -65,6 +65,8 @@ export interface LevelDef {
   name: string;
   gimmick: string;
   length: number;
+  /** Flat empty runway before the first gate and the first enemy. */
+  leadIn: number;
   baseSpeed: number;
   startingUnits: number;
   startingWeapon: WeaponId;
@@ -89,7 +91,11 @@ export interface LevelDef {
  *  - horde pressure rises gradually through the early and late bands
  *  - no runtime army/gate caps; extremes controlled by layout
  *  - bosses (esp. finals) are multi-hit fights
+ *  - every level opens on a longer flat runway before the first gate and the first enemy
  */
+
+/** Extra flat distance before the first gate and the first enemy, on every level. */
+export const START_RUNWAY = 28;
 
 function add(v: number, gain = 0.035): GateSide {
   return { op: 'add', value: v, shootGain: gain, shootable: true };
@@ -104,7 +110,7 @@ function div(v: number): GateSide {
   return { op: 'divide', value: v, shootGain: 0.018, shootable: true };
 }
 
-export const LEVELS: LevelDef[] = [
+const AUTHORED_LEVELS: Omit<LevelDef, 'leadIn'>[] = [
   {
     levelId: 1,
     name: 'Boot Camp',
@@ -1226,6 +1232,11 @@ export const LEVELS: LevelDef[] = [
     ],
   },
 ];
+
+export const LEVELS: LevelDef[] = AUTHORED_LEVELS.map((level) => ({
+  ...level,
+  leadIn: START_RUNWAY,
+}));
 
 export function getLevel(id: number): LevelDef {
   return LEVELS.find((l) => l.levelId === id) ?? LEVELS[0];
